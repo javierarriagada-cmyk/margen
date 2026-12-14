@@ -1,0 +1,124 @@
+// Lógica de los tramos de la canción del episodio (encargo 5). No toca el DOM ni el disco: la usan el editor, el
+// panel de la canción, el almacén y las pruebas.
+import type { Card, SongRange } from './model.js'
+
+// Fundidos de todo tramo de canción: entrada corta para que no suene un clic y salida larga para que la frase se
+// apague. En un tramo de menos de 3 s la salida es la cuarta parte del tramo.
+export const fadeIn = 0.06
+export const fadeOut = 0.8
+export const shortRange = 3
+// Al marcar el inicio, la mano llega tarde: el inicio queda 0,3 s antes de la pulsación.
+export const handDelay = 0.3
+// Valores de la forma de la onda por segundo de canción (3000 por minuto).
+export const peaksPerSecond = 50
+
+export function roundTenth(seconds: number) {
+  return Math.round(seconds * 10) / 10
+}
+
+export function isTenth(seconds: number) {
+  return Number.isFinite(seconds) && Math.abs(seconds * 10 - Math.round(seconds * 10)) < 1e-6
+}
+
+// Inicio marcado con la tecla M: 0,3 s antes de la pulsación, nunca antes del comienzo.
+export function compensate(pressed: number) {
+  return Math.max(0, roundTenth(pressed - handDelay))
+}
+
+// Final más lejano que admite una canción: su duración redondeada hacia arriba a la décima.
+export function songEnd(duration: number) {
+  return Math.ceil(roundTenth(duration * 1000) / 100) / 10
+}
+
+export function fadeLengths(length: number) {
+  return { in: Math.min(fadeIn, length / 4), out: length < shortRange ? length / 4 : fadeOut }
+}
+
+export function validSongRange(range: SongRange | undefined, duration: number) {
+  return Boolean(range) && typeof range === 'object' && isTenth(range!.start) && isTenth(range!.end) &&
+    range!.start >= 0 && range!.end > range!.start && Number.isFinite(duration) && range!.end <= songEnd(duration) + 1e-9
+}
+
+export function songTargets(cards: Card[]) {
+  return cards.filter((card) => card.kind === 'cover' || card.kind === 'quote')
+}
+
+// Siguiente tarjeta sin tramo, empezando después de afterId (o desde la portada) y dando la vuelta al final.
+export function nextUnmarked(cards: Card[], afterId?: string) {
+  const targets = songTargets(cards)
+  const from = afterId === undefined ? 0 : targets.findIndex((card) => card.id === afterId) + 1
+  for (let step = 0; step < targets.length; step++) {
+    const card = targets[(from + step) % targets.length]!
+    if (!card.songRange && card.id !== afterId) return card.id
+  }
+  return undefined
+}
+
+export type MarkState = { target?: string; pending?: number }
+export type MarkResult = 'start' | 'end' | 'ignored'
+
+// Una pulsación de M: la primera fija el inicio (compensado), la segunda el final y pasa a la siguiente tarjeta sin
+// tramo. Devuelve qué marcó; si el final no queda después del inicio, no cambia nada.
+export function pressMark(state: MarkState, cards: Card[], pressed: number, duration: number): MarkResult {
+  const card = cards.find((item) => item.id === state.target)
+  if (!card || (card.kind !== 'cover' && card.kind !== 'quote')) return 'ignored'
+  if (state.pending === undefined) {
+    state.pending = Math.min(compensate(pressed), Math.max(0, songEnd(duration) - 0.1))
+    return 'start'
+  }
+  const end = Math.min(songEnd(duration), roundTenth(pressed))
+  if (end <= state.pending) return 'ignored'
+  card.songRange = { start: state.pending, end }
+  state.pending = undefined
+  state.target = nextUnmarked(cards, card.id)
+  return 'end'
+}
+
+export function rangeKey(range: SongRange) {
+  return `${range.start.toFixed(1)}-${range.end.toFixed(1)}`
+}
+
+// Forma de la onda: el máximo absoluto de cada bloque, de 0 a 255, mezclando los canales.
+export function computePeaks(channels: Float32Array[], sampleRate: number, perSecond = peaksPerSecond) {
+  const length = channels[0]?.length ?? 0
+  const block = sampleRate / perSecond
+  const count = Math.max(1, Math.ceil(length / block))
+  const peaks = new Uint8Array(count)
+  for (let index = 0; index < count; index++) {
+    const from = Math.floor(index * block)
+    const to = Math.min(length, Math.floor((index + 1) * block))
+    let max = 0
+    for (const data of channels) {
+      for (let sample = from; sample < to; sample++) {
+        const value = Math.abs(data[sample]!)
+        if (value > max) max = value
+      }
+    }
+    peaks[index] = Math.min(255, Math.round(max * 255))
+  }
+  return peaks
+}
+
+const peaksMagic = 'MPK1'
+const peaksHeader = 16
+
+export function encodePeaks(peaks: Uint8Array, perSecond: number, duration: number) {
+  const bytes = new ArrayBuffer(peaksHeader + peaks.length)
+  const view = new DataView(bytes)
+  for (let index = 0; index < 4; index++) view.setUint8(index, peaksMagic.charCodeAt(index))
+  view.setUint32(4, perSecond, true)
+  view.setFloat64(8, duration, true)
+  new Uint8Array(bytes, peaksHeader).set(peaks)
+  return bytes
+}
+
+export function decodePeaks(bytes: ArrayBuffer) {
+  const view = new DataView(bytes)
+  const magic = bytes.byteLength >= peaksHeader ? String.fromCharCode(...new Uint8Array(bytes, 0, 4)) : ''
+  const perSecond = magic === peaksMagic ? view.getUint32(4, true) : 0
+  const duration = magic === peaksMagic ? view.getFloat64(8, true) : NaN
+  if (!perSecond || perSecond > 1000 || !Number.isFinite(duration) || duration <= 0) {
+    throw new Error('La forma de la onda guardada no es válida.')
+  }
+  return { perSecond, duration, peaks: new Uint8Array(bytes, peaksHeader) }
+}

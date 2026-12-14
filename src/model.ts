@@ -33,6 +33,11 @@ export type VideoAsset = MediaAsset
 export type EntranceEffect = keyof typeof entranceEffects
 export type CardLayout = { x: number; y: number; width: number; baseWidth: number }
 export type QuoteHighlight = { start: number; end: number }
+// Tramo de la canción del episodio, en segundos con una décima (encargo 5).
+export type SongRange = { start: number; end: number }
+// La canción del episodio, copiada una vez a su carpeta. peaks es el archivo con la forma de la onda ya calculada y
+// duration su largo en segundos, para validar los tramos sin volver a decodificarla.
+export type EpisodeSong = { asset: AudioAsset; peaks?: string; duration: number }
 export type Card = {
   id: string; kind: Kind; title: string; text: string; audio?: AudioAsset; image?: ImageAsset; video?: VideoAsset;
   coverEffect?: EntranceEffect; entranceEffect?: EntranceEffect; layout?: CardLayout; videoLayout?: CardLayout; textSize?: number;
@@ -42,6 +47,7 @@ export type Card = {
   opacity?: number;
   variant?: QuoteVariant;
   textOpacity?: number;
+  songRange?: SongRange;
 }
 export function validHighlight(text: string, range: QuoteHighlight | undefined): range is QuoteHighlight {
   return !!range && Number.isInteger(range.start) && Number.isInteger(range.end) &&
@@ -72,7 +78,7 @@ export function standardWidth(card: Card, appearance: Appearance) {
 }
 export const textSizeRange = { min: 70, max: 180, step: 10 } as const
 export type Appearance = { size: number; opacity: number; palette?: 'graphite' | 'paper' | 'night'; cameraOpening?: boolean; frame?: keyof typeof frames }
-export type Episode = { version: 1; id: string; cards: Card[]; appearance: Appearance }
+export type Episode = { version: 1; id: string; cards: Card[]; appearance: Appearance; song?: EpisodeSong }
 export type EpisodeSummary = { id: string; title: string }
 export type AudioState = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'
 export type Cue = 'play' | 'pause'
@@ -107,6 +113,10 @@ export interface MargenApi {
   importVideo(id: string): Promise<VideoAsset | null>
   readAudio(id: string, asset: AudioAsset): Promise<Uint8Array>
   saveClip(id: string, bytes: ArrayBuffer): Promise<AudioAsset>
+  importSong(id: string): Promise<AudioAsset | null>
+  saveSongPeaks(id: string, song: AudioAsset, bytes: ArrayBuffer): Promise<string>
+  saveSongClip(id: string, range: SongRange, bytes: ArrayBuffer): Promise<AudioAsset>
+  copySong(from: string, to: string, song: EpisodeSong): Promise<void>
   paste(): Promise<void>
   readScript(): Promise<string>
   start(episode: Episode): Promise<void>

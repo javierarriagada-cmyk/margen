@@ -1,0 +1,53 @@
+<!doctype html>
+<!--
+  Portada con el tramo de la canción (encargo 5), dibujada por Margen: usa tal cual dist/card.js y dist/ui/card.css
+  (correr `npm run build` antes). Fondo: estudios/diseno-tarjetas/fondos/placa-oscura.png.
+  Parámetros:
+    final=1        sin animación: como queda la portada (y como la muestra OBS al recargar la fuente)
+    sonando=1      el reproductor a medio tramo, como mientras suena el guitarreo
+    subtitulo=0    portada sin subtítulo
+  captura.mjs mueve el tiempo con window.ir.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/dist/ui/card.css">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  #camara { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  .stage { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  #reloj { position: absolute; right: 18px; bottom: 14px; z-index: 9; font: 600 22px/1 Inter, sans-serif;
+    color: #fff; background: rgb(0 0 0 / .55); padding: 6px 10px; border-radius: 4px; }
+  #reloj:empty { display: none; }
+</style>
+</head>
+<body class="overlay">
+<img id="camara" alt="">
+<main class="stage"><div id="output" class="stage-output"><div id="primary" class="stage-plane"></div></div></main>
+<div id="reloj"></div>
+<script type="module">
+import { setFrame, showCard } from '/dist/card.js'
+import { params, ponerFondo, congelar } from '../diseno-tarjetas/maquetas/comun.js'
+
+const appearance = { size: 36, opacity: 78 }  // valores de un episodio nuevo (src/store.ts)
+const animated = params.get('final') !== '1'
+const id = () => crypto.randomUUID()
+await ponerFondo('oscura')
+await Promise.all(['400 20px Lora', 'italic 400 20px Lora', '400 20px Inter', '500 20px Inter', '600 20px Inter',
+  'italic 500 20px "Cormorant Garamond"', 'italic 600 20px "Cormorant Garamond"'].map(f => document.fonts.load(f, 'áé«»')))
+await document.fonts.ready
+setFrame(document.querySelector('.stage'), appearance, false)
+const view = showCard(document.getElementById('primary'), {
+  id: id(), kind: 'cover', title: 'Reyes que no quieren reyes pero que reinan lo mismo',
+  text: params.get('subtitulo') === '0' ? '' : 'Una milonga de José Larralde', entranceEffect: 'apertura',
+  songRange: { start: 0, end: 14.2 }, audio: { id: id(), name: 'Tramo de la canción.wav', extension: 'wav' },
+}, appearance, { animated })
+if (params.get('sonando') === '1') {
+  view.progress.value = .41
+  view.time.textContent = '0:06'
+}
+if (animated) congelar()
+window.listo = true
+</script>
+</body>
+</html>

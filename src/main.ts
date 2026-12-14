@@ -3,7 +3,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { audioTypes, imageTypes, videoTypes } from './model.js'
-import type { Action, AudioAsset, AudioCue, AudioState, Episode } from './model.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Episode, EpisodeSong, SongRange } from './model.js'
 import { EpisodeStore, newEpisode } from './store.js'
 import { Recording } from './session.js'
 import { OverlayServer } from './server.js'
@@ -11,7 +11,7 @@ import { localAddresses, RemoteControl } from './remote.js'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
 const editorUrl = 'margen://editor/ui/editor.html'
-const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model|script-html|script-import|script-episode|variants)\.js)$/
+const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model|script-html|script-import|script-episode|variants|song|song-panel)\.js)$/
 const shortcuts: [string, string, Action][] = [
   ['Left', '←', 'previous'],
   ['Right', '→', 'next'],
@@ -20,7 +20,7 @@ const shortcuts: [string, string, Action][] = [
 ]
 
 app.setName('Margen')
-protocol.registerSchemesAsPrivileged([{ scheme: 'margen', privileges: { standard: true, secure: true, stream: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'margen', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }])
 let window: BrowserWindow | undefined
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -49,6 +49,17 @@ async function start() {
         const range = request.headers.get('range')
         return net.fetch(pathToFileURL(path).href, { headers: range ? { Range: range } : undefined })
           .catch(() => new Response(null, { status: 404 }))
+      } catch {
+        return new Response(null, { status: 404 })
+      }
+    }
+    // La canción del episodio y su forma de onda: el panel las lee enteras para dibujar y generar los tramos.
+    const song = /^\/(songs|peaks)\/([a-f0-9-]{36})\/([a-f0-9-]{36})\.([a-z0-9]+)$/.exec(url.pathname)
+    if (song) {
+      try {
+        const [, kind, episodeId, id, extension] = song
+        const path = kind === 'peaks' ? store.peaksPath(episodeId, `${id}.${extension}`) : store.songPath(episodeId, { id, extension })
+        return net.fetch(pathToFileURL(path).href).catch(() => new Response(null, { status: 404 }))
       } catch {
         return new Response(null, { status: 404 })
       }
@@ -142,6 +153,16 @@ async function start() {
   })
   handle('episodes:read-audio', (id: string, asset: AudioAsset) => store.readAudio(id, asset))
   handle('episodes:save-clip', (id: string, bytes: ArrayBuffer) => store.saveClip(id, bytes))
+  handle('episodes:import-song', async (id: string) => {
+    const selected = await dialog.showOpenDialog(editor, {
+      title: 'Elegir la canción del episodio', properties: ['openFile'],
+      filters: [{ name: 'Archivos de audio', extensions: Object.keys(audioTypes) }],
+    })
+    return selected.canceled ? null : store.importSong(id, selected.filePaths[0])
+  })
+  handle('episodes:save-song-peaks', (id: string, song: AudioAsset, bytes: ArrayBuffer) => store.saveSongPeaks(id, song, bytes))
+  handle('episodes:save-song-clip', (id: string, range: SongRange, bytes: ArrayBuffer) => store.saveSongClip(id, range, bytes))
+  handle('episodes:copy-song', (from: string, to: string, song: EpisodeSong) => store.copySong(from, to, song))
   handle('editor:paste', () => editor.webContents.paste())
   // Solo devuelve el HTML del portapapeles: el editor no necesita leer otros formatos ni escribir en él.
   // Electron 45 ya no trae clipboard.readHTML(); su reemplazo es leer el tipo text/html de read().

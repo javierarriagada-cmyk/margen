@@ -3,7 +3,7 @@ import { encodeClip } from './wav.js'
 type AudioMode = 'idle' | 'opening' | 'recording' | 'loading' | 'review' | 'saving'
 const seconds = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })
 
-function parseSeconds(value: string) {
+export function parseSeconds(value: string) {
   const text = value.trim()
   return /^(?:\d+(?:[,.]\d)?|[,.]\d)$/.test(text) ? Number(text.replace(',', '.')) : NaN
 }

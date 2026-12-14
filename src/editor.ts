@@ -2,12 +2,14 @@ import { clearCard, positionCard, setCardVisibility, setFrame, setFrameQuote, se
 import type { CardView } from './card.js'
 import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
+import { clock, prepareSong, setupSongPanel, songClip } from './song-panel.js'
+import { rangeKey, songTargets } from './song.js'
 import { enablePreviewLayout } from './preview-layout.js'
 import { buildScript } from './script-import.js'
 import type { GuionImportado, Propuesta } from './script-import.js'
 import { newMiddleCard, scriptEpisodeCards } from './script-episode.js'
 import { scriptFragments } from './script-html.js'
-import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo } from './model.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo, SongRange } from './model.js'
 
 declare global { interface Window { margen: MargenApi } }
 
@@ -41,6 +43,35 @@ let attachedPreview: { audio: HTMLAudioElement; url: string } | null = null
 let previewLoading = false
 let localCue: AudioCue | null = null
 const removedAudio = new Map<string, AudioAsset>()
+// Tramo con que se generó el WAV de cada tarjeta con songRange; si no coincide, el WAV se regenera antes de guardar.
+const clipKeys = new Map<string, string>()
+const removedRanges = new Map<string, SongRange>()
+
+const songPanel = setupSongPanel({
+  episode: () => episode,
+  changed: () => changed(),
+  // La ficha se actualiza aunque haya otra acción en curso; si los WAV no se generan ahora, se generan al guardar o grabar.
+  closed: () => { renderEditor(false); void run(async () => { await syncSongClips(); renderEditor(false) }) },
+})
+
+// Genera los WAV de los tramos que cambiaron. Se llama al cerrar el panel y antes de guardar o grabar: nunca se
+// guarda un tramo con un WAV que no le corresponde.
+async function syncSongClips() {
+  const song = episode.song
+  if (!song) return
+  const stale = songTargets(episode.cards).filter((card) => card.songRange && (!card.audio || clipKeys.get(card.id) !== rangeKey(card.songRange)))
+  if (!stale.length) return
+  notice(`Generando el audio de ${stale.length === 1 ? 'un tramo' : `${stale.length} tramos`}…`)
+  for (const card of stale) {
+    const range = { ...card.songRange! }
+    const asset = await api.saveSongClip(episode.id, range, await songClip(episode.id, song, range))
+    if (card.songRange?.start !== range.start || card.songRange?.end !== range.end) continue
+    card.audio = asset
+    clipKeys.set(card.id, rangeKey(range))
+    removedAudio.delete(card.id)
+  }
+  notice(dirty ? 'Cambios sin guardar.' : '')
+}
 
 const audioEditor = setupAudioEditor({
   lock: (locked) => { audioLocked = locked; if (locked) stopAttachedPreview(); updateControls() },
@@ -129,6 +160,10 @@ function changed() {
 
 function assignAudio(asset: AudioAsset) {
   const card = current()
+  // Un audio propio reemplaza al tramo de la canción.
+  delete card.songRange
+  clipKeys.delete(card.id)
+  removedRanges.delete(card.id)
   card.audio = asset
   removedAudio.delete(card.id)
   changed()
@@ -137,6 +172,17 @@ function assignAudio(asset: AudioAsset) {
 
 function removeAssignedAudio() {
   const card = current()
+  if (card.songRange) {
+    removedRanges.set(card.id, card.songRange)
+    removedAudio.delete(card.id)
+    delete card.songRange
+    delete card.audio
+    changed()
+    renderEditor(false)
+    notice('Tramo quitado. Guarda el episodio para conservar el cambio.')
+    button('undo-audio').focus()
+    return
+  }
   if (!card.audio) return
   removedAudio.set(card.id, card.audio)
   delete card.audio
@@ -452,7 +498,9 @@ function renderEditor(rebuild = true) {
   get<HTMLSelectElement>('highlight-mode').value = card.highlightMode ?? 'underline'
   button('clear-highlight').hidden = !card.highlight
   get('order').hidden = card.kind === 'cover' || card.kind === 'farewell'
-  get('audio-field').hidden = card.kind !== 'quote'
+  const songCard = (card.kind === 'cover' || card.kind === 'quote') && !!episode.song
+  get('audio-field').hidden = card.kind !== 'quote' && !(card.kind === 'cover' && songCard)
+  get('audio-label').textContent = card.kind === 'cover' ? 'Audio de la portada' : 'Audio del extracto'
   get('image-field').hidden = card.kind !== 'image'
   get<HTMLSelectElement>('photo-focus').value = card.photoFocus ?? ''
   for (const effect of ['editorial', 'apertura', 'gallery', 'revelado'] as const) {
@@ -472,16 +520,64 @@ function renderEditor(rebuild = true) {
   get('entrance-effect-field').hidden = !['cover', 'image', 'video'].includes(card.kind)
   get<HTMLSelectElement>('entrance-effect').value = entranceEffect(card)
   button('paste-text').hidden = card.kind !== 'quote'
-  get('audio-name').textContent = card.audio?.name ?? 'Sin audio'
-  button('remove-audio').hidden = !card.audio
-  button('undo-audio').hidden = Boolean(card.audio) || !removedAudio.has(card.id)
-  button('trim-clip').hidden = !card.audio
+  get('audio-name').textContent = card.songRange
+    ? `Tramo de la canción · ${clock(card.songRange.start)} a ${clock(card.songRange.end)}`
+    : card.audio?.name ?? (songCard ? 'Sin tramo de la canción' : 'Sin audio')
+  button('remove-audio').hidden = !card.audio && !card.songRange
+  button('remove-audio').textContent = card.songRange ? 'Quitar tramo' : 'Eliminar audio'
+  button('undo-audio').hidden = Boolean(card.audio || card.songRange) || !(removedAudio.has(card.id) || removedRanges.has(card.id))
+  // En una tarjeta con tramo, «Ajustar en la canción» reemplaza a «Recortar audio». La portada solo toma tramos.
+  button('trim-clip').hidden = !card.audio || !!card.songRange
+  button('adjust-song').hidden = !songCard
+  button('record-clip').hidden = card.kind === 'cover'
+  button('import').hidden = card.kind === 'cover'
   button('import').textContent = card.audio ? 'Cambiar audio' : 'Importar audio'
+  renderSongField()
   audioEditor.clearMessage()
   listCards(rebuild)
   appearanceValues()
   renderPreview()
   updateControls()
+}
+
+function renderSongField() {
+  const song = episode.song
+  const targets = songTargets(episode.cards)
+  const marked = targets.filter((card) => card.songRange).length
+  get('song-name').textContent = song ? `${song.asset.name} · ${clock(song.duration)}` : 'Sin canción. Cada cita y la portada pueden tomar un tramo de ella.'
+  get('song-summary').hidden = !song
+  get('song-summary').textContent = `${marked} de ${targets.length} tarjetas con tramo`
+  button('open-song').hidden = !song
+  button('choose-song').textContent = song ? 'Cambiar canción' : 'Elegir canción'
+}
+
+function openSongPanel(cardId?: string) {
+  if (!episode.song || songPanel.isOpen) return
+  stopAttachedPreview()
+  void songPanel.open(episode, cardId)
+}
+
+async function chooseSong() {
+  const marked = episode.cards.filter((card) => card.songRange)
+  if (episode.song && marked.length && !window.confirm(`Cambiar la canción quita los tramos de ${marked.length === 1 ? 'una tarjeta' : `${marked.length} tarjetas`}. ¿Seguir?`)) return
+  const asset = await api.importSong(episode.id)
+  if (!asset) return
+  notice('Leyendo la canción y calculando la forma de la onda…')
+  let prepared: Awaited<ReturnType<typeof prepareSong>>
+  try { prepared = await prepareSong(episode.id, asset) } catch {
+    throw new Error('No se pudo leer la canción. Prueba con un archivo MP3, WAV, OGG, FLAC o M4A.')
+  }
+  const peaks = await api.saveSongPeaks(episode.id, asset, prepared.peaks)
+  episode.song = { asset, peaks, duration: prepared.duration }
+  for (const card of marked) {
+    delete card.songRange
+    delete card.audio
+    clipKeys.delete(card.id)
+  }
+  removedRanges.clear()
+  changed()
+  renderEditor(false)
+  notice('Canción lista. Pulsa Marcar tramos para cortarla por tarjeta y guarda el episodio para conservarla.')
 }
 
 function renderSession(info: SessionInfo) {
@@ -573,6 +669,10 @@ function loadEditorEpisode(next: Episode, id = '') {
   selected = 0
   dirty = false
   removedAudio.clear()
+  removedRanges.clear()
+  clipKeys.clear()
+  // Un tramo guardado trae su WAV: el almacén ya comprobó que corresponden.
+  for (const card of episode.cards) if (card.songRange && card.audio) clipKeys.set(card.id, rangeKey(card.songRange))
   episodes.value = id
   notice()
   renderEditor()
@@ -648,6 +748,11 @@ async function pasteScript() {
   // Cada cita nace con la variante que propone la alternancia y el marcatexto; después se cambia a mano.
   const next = await api.create()
   next.cards = scriptEpisodeCards(next.cards[0], next.cards.at(-1)!, script.titulo, quotes)
+  // La canción se conserva; las tarjetas nuevas nacen sin tramo.
+  if (episode.song) {
+    await api.copySong(episode.id, next.id, episode.song)
+    next.song = { ...episode.song }
+  }
   loadEditorEpisode(next)
   // No se guarda solo: el episodio queda pendiente para que Javier lo revise antes.
   changed()
@@ -779,12 +884,14 @@ action('delete-episode', async () => {
   notice('Episodio movido a la Papelera de Windows.')
 })
 action('save', async () => {
+  await syncSongClips()
   await api.save(episode)
   dirty = false
   notice('Episodio guardado.')
   await refreshEpisodes()
 })
 action('start', async () => {
+  await syncSongClips()
   await api.start(episode)
   dirty = false
   notice()
@@ -841,6 +948,7 @@ button('down').addEventListener('click', () => move(1))
 button('remove').addEventListener('click', () => {
   if (!window.confirm('¿Quitar esta tarjeta del episodio?')) return
   removedAudio.delete(current().id)
+  removedRanges.delete(current().id)
   episode.cards.splice(selected, 1)
   changed()
   renderEditor()
@@ -923,6 +1031,18 @@ button('preview-entrance-effect').addEventListener('click', () => {
 })
 button('remove-audio').addEventListener('click', removeAssignedAudio)
 button('undo-audio').addEventListener('click', () => {
+  const range = removedRanges.get(current().id)
+  if (range && episode.song) {
+    current().songRange = range
+    removedRanges.delete(current().id)
+    changed()
+    void run(async () => {
+      await syncSongClips()
+      renderEditor(false)
+      notice('Tramo restaurado. Guarda el episodio para conservar el cambio.')
+    })
+    return
+  }
   const previous = removedAudio.get(current().id)
   if (!previous) return
   assignAudio(previous)
@@ -930,6 +1050,9 @@ button('undo-audio').addEventListener('click', () => {
   button('remove-audio').focus()
 })
 button('record-clip').addEventListener('click', () => { void audioEditor.record() })
+button('adjust-song').addEventListener('click', () => openSongPanel(current().id))
+button('open-song').addEventListener('click', () => openSongPanel())
+action('choose-song', chooseSong)
 button('trim-clip').addEventListener('click', () => {
   const asset = current().audio
   if (asset) void audioEditor.trim(() => api.readAudio(episode.id, asset), audioTypes[asset.extension])
