@@ -1,4 +1,4 @@
-import { cardOpacity, entranceEffect, kinds, quoteVariant, quoteWidth, validHighlight } from './model.js'
+import { cardOpacity, entranceEffect, kinds, quoteVariant, quoteWidth, standardWidth, validHighlight } from './model.js'
 import type { Appearance, Card, CardLayout, QuoteHighlight } from './model.js'
 
 export type CardView = {
@@ -12,6 +12,20 @@ const settleOut = 'cubic-bezier(.55, 0, .75, .2)'
 const entranceLimit = 2800
 const variantOverlap = 700
 const appear = { opacity: [0, 1] }
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// Tiempo en que la curva settle llega a cierto avance (0 a 1). Sirve para repartir un barrido entre varios tramos.
+function settleTime(progress: number) {
+  const bezier = (a: number, b: number, t: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3
+  let low = 0
+  let high = 1
+  for (let step = 0; step < 30; step++) {
+    const middle = (low + high) / 2
+    if (bezier(1, 1, middle) < progress) low = middle
+    else high = middle
+  }
+  return bezier(.22, .36, (low + high) / 2)
+}
 
 function part<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent?: Node, text?: string) {
   const node = document.createElement(tag)
@@ -23,10 +37,11 @@ function part<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 
 // Una pieza de la entrada. Nada termina después de los 2,8 s: si una estrofa larga empujaría la
 // atribución o el reproductor más allá, esa pieza empieza antes.
-function enter(node: Element | null | undefined, frames: PropertyIndexedKeyframes | Keyframe[], duration: number, delay: number, offset: number) {
+function enter(node: Element | null | undefined, frames: PropertyIndexedKeyframes | Keyframe[], duration: number, delay: number, offset: number,
+  fill: FillMode = 'both') {
   if (!node) return
   const start = Math.max(0, Math.min(delay, entranceLimit - duration))
-  node.animate(frames, { duration, delay: start + offset, easing: settle, fill: 'both' })
+  node.animate(frames, { duration, delay: start + offset, easing: settle, fill })
 }
 
 function enterQuote(node: HTMLElement, offset = 0) {
@@ -70,18 +85,20 @@ function enterQuote(node: HTMLElement, offset = 0) {
     const pace = Math.min(90, 1400 / Math.max(1, words.length))
     enter(node.querySelector('.q-banda'), { opacity: [0, 1], transform: ['translateX(-6cqw)', 'none'] }, 1000, 0, offset)
     enter(node.querySelector('.q-regla'), { transform: ['scaleY(0)', 'scaleY(1)'] }, 700, 300, offset)
+    // Al terminar, cada palabra vuelve a su estilo (que es el mismo): así el marcatexto puede apagar el resto.
     words.forEach((word, index) => enter(word, { opacity: [0, 1], transform: ['translateY(.15em)', 'none'], filter: ['blur(4px)', 'blur(0)'] },
-      600, 500 + index * pace, offset))
+      600, 500 + index * pace, offset, 'backwards'))
     const after = 600 + words.length * pace + 200
     enter(author, appear, 600, after, offset)
     enter(audio, appear, 600, after + (author ? 250 : 0), offset)
   }
 }
 
-// Salida común a las cinco: renglones en orden inverso y después el fondo. Devuelve cuánto dura.
+// Salida común a las cinco citas y a la despedida: renglones (o palabras del título) en orden inverso y después
+// el fondo. Devuelve cuánto dura.
 function exitQuote(node: HTMLElement) {
   node.querySelector('.quote-transition-frame')?.getAnimations().forEach(animation => animation.finish())
-  const parts = [...node.querySelectorAll<HTMLElement>('.quote-line, .quote-focus, .card-detail, .card-audio')].reverse()
+  const parts = [...node.querySelectorAll<HTMLElement>('.quote-line, .quote-focus, .telon-word, .card-detail, .card-audio')].reverse()
   const step = Math.min(60, 900 / Math.max(1, parts.length))
   const timing = { duration: 450, easing: settleOut, fill: 'both' } as const
   parts.forEach((piece, index) => {
@@ -90,7 +107,10 @@ function exitQuote(node: HTMLElement) {
       { ...timing, delay: index * step })
   })
   const end = parts.length * step + 250
-  for (const layer of node.querySelectorAll('.q-decor:not(.q-filete), .q-regla, .q-filete-autor')) {
+  const decor = [...node.querySelectorAll('.q-decor:not(.q-filete), .q-regla, .q-filete-autor, .telon-regla')]
+  const velo = node.parentElement?.querySelector(':scope > .stage-velo')
+  if (velo) decor.push(velo)
+  for (const layer of decor) {
     layer.animate(appear, { ...timing, duration: 600, delay: end, direction: 'reverse' })
   }
   if (node.matches('.q-grafito, .q-pagina')) {
@@ -124,6 +144,8 @@ function quoteLines(text: string, range: QuoteHighlight | null) {
       if (to < token[0].length) target.append(token[0].slice(Math.max(from, to)))
       if (word && start + token[0].length === last) target.append('»')
     }
+    // Lo que queda fuera de la frase (el marcatexto lo apaga a la mitad).
+    if (range) for (const word of line.querySelectorAll('.quote-word')) if (!word.querySelector('.quote-highlight')) word.classList.add('quote-resto')
     if (!line.childNodes.length) line.append('\u00a0')
     offset += verse.length + 1
   }
@@ -162,7 +184,10 @@ function buildQuote(node: HTMLElement, card: Card, appearance: Appearance) {
         if (!match[0].trim()) { focus.append(match[0]); continue }
         part('span', 'focus-word', focus, match[0]).dataset.offset = String(match.index)
       }
-    } else title.append(quoteLines(card.text, range))
+    } else {
+      title.append(quoteLines(card.text, range))
+      if (range && card.highlightMode === 'marker') node.classList.add('quote-marker')
+    }
   }
   if (author && variant !== 'epigrafe') body.append(author)
   return body
@@ -226,8 +251,8 @@ function changeQuote(previous: HTMLElement, layer: HTMLElement) {
   }
 }
 
-function swapLayer(container: HTMLElement, layer: HTMLElement | null, animated: boolean) {
-  if (!animated || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+function swapLayer(container: HTMLElement, layer: HTMLElement | null, animated: boolean, ownEntrance = false) {
+  if (!animated || reducedMotion()) {
     if (layer) container.replaceChildren(layer)
     else container.replaceChildren()
     return false
@@ -235,15 +260,15 @@ function swapLayer(container: HTMLElement, layer: HTMLElement | null, animated: 
   const previous = container.querySelector<HTMLElement>('.stage-layer:not(.stage-layer--outgoing)')
   if (!previous && !layer) return true
   for (const old of container.querySelectorAll('.stage-layer--outgoing')) old.remove()
-  const oldQuote = previous?.querySelector<HTMLElement>(':scope > .card--quote') ?? null
+  const oldQuote = previous?.querySelector<HTMLElement>(':scope > .card--quote, :scope > .card--farewell') ?? null
   const newQuote = layer?.querySelector<HTMLElement>(':scope > .card--quote') ?? null
-  if (previous && layer && oldQuote && newQuote && oldQuote.dataset.variant === newQuote.dataset.variant) {
+  if (previous && layer && oldQuote && newQuote && oldQuote.dataset.variant && oldQuote.dataset.variant === newQuote.dataset.variant) {
     container.append(layer)
     changeQuote(previous, layer)
     return true
   }
   if (previous && oldQuote) {
-    // Una cita sale con la salida común de las variantes.
+    // Una cita, o la despedida, sale con la salida común de las variantes.
     previous.classList.add('stage-layer--outgoing')
     previous.inert = true
     const duration = exitQuote(oldQuote)
@@ -266,7 +291,7 @@ function swapLayer(container: HTMLElement, layer: HTMLElement | null, animated: 
     container.append(layer)
     // Cada variante de cita trae su entrada; entre una tarjeta y la cita nueva hay 700 ms de solapamiento.
     if (newQuote) enterQuote(newQuote, previous ? variantOverlap : 0)
-    else layer.animate([{ opacity: 0 }, { opacity: 1 }], transition)
+    else if (!ownEntrance) layer.animate([{ opacity: 0 }, { opacity: 1 }], transition)
   }
   return true
 }
@@ -294,8 +319,51 @@ export function setSpeakerPlaying(button: HTMLButtonElement, playing: boolean, v
   button.title = label
 }
 
+// Marcatexto: una barra ocre barre la frase renglón por renglón (750 ms por renglón, 300 ms entre renglones) y el
+// resto de la cita baja a la mitad. Todas las piezas duran lo mismo (endDelay), así que al quitarlo a medio camino
+// basta con darlas vuelta juntas: se deshace con la misma curva, al revés.
+function sweepMarker(node: HTMLElement, shown: boolean) {
+  const running = [...node.querySelectorAll<HTMLElement>('.quote-highlight, .quote-resto')].flatMap(piece => piece.getAnimations())
+    .filter(animation => animation.playState === 'running')
+  if (running.length) {
+    for (const animation of running) animation.reverse()
+    return
+  }
+  const pieces = [...node.querySelectorAll<HTMLElement>('.quote-highlight')]
+    .map(piece => ({ piece, rect: piece.getBoundingClientRect() })).filter(({ rect }) => rect.width > 0)
+  const lines: (typeof pieces)[] = []
+  for (const entry of pieces.sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left)) {
+    const line = lines.find(group => Math.abs(group[0].rect.top - entry.rect.top) < entry.rect.height / 2)
+    if (line) line.push(entry)
+    else lines.push([entry])
+  }
+  const sweep = 750
+  const total = Math.max(600, (lines.length - 1) * 300 + sweep)
+  const timings: [HTMLElement, PropertyIndexedKeyframes, number, number][] = []
+  lines.forEach((line, index) => {
+    const left = Math.min(...line.map(({ rect }) => rect.left))
+    const width = Math.max(...line.map(({ rect }) => rect.right)) - left
+    for (const { piece, rect } of line) {
+      const start = settleTime((rect.left - left) / width) * sweep
+      const end = settleTime((rect.right - left) / width) * sweep
+      timings.push([piece, { backgroundSize: ['0% .34em', '100% .34em'] }, index * 300 + start, Math.max(1, end - start)])
+    }
+  })
+  for (const word of node.querySelectorAll<HTMLElement>('.quote-resto')) timings.push([word, { opacity: [1, .5] }, 0, 600])
+  for (const [piece, frames, delay, duration] of timings) {
+    const animation = piece.animate(frames, { delay, duration, endDelay: total - delay - duration, easing: 'linear', fill: 'both' })
+    if (!shown) animation.reverse()
+    animation.onfinish = () => animation.cancel()
+  }
+}
+
 export function setQuoteHighlight(view: CardView, shown: boolean) {
   if (view.node.classList.contains('card--highlighted') === shown) return
+  if (view.node.classList.contains('quote-marker')) {
+    if (!reducedMotion()) sweepMarker(view.node, shown)
+    view.node.classList.toggle('card--highlighted', shown)
+    return
+  }
   const focus = view.node.querySelector<HTMLElement>('.quote-focus')
   if (focus && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const segments = [...view.node.querySelectorAll<HTMLElement>('.quote-context .quote-highlight')]
@@ -328,6 +396,28 @@ export function setQuoteHighlight(view: CardView, shown: boolean) {
   view.node.classList.toggle('card--highlighted', shown)
 }
 
+// Marco de pantalla completa, debajo de la tarjeta, en el mismo escenario (.stage). Aparece con un fundido de 1,6 s
+// y se queda quieto; sin marco o sin sesión no queda nada dibujado.
+export function setFrame(stage: HTMLElement, appearance: Appearance | null, animated = true) {
+  const current = stage.querySelector<HTMLElement>(':scope > .stage-frame')
+  const frame = appearance?.frame === 'vineta' ? 'vineta' : null
+  if (current?.dataset.frame === frame) return
+  current?.remove()
+  if (!frame) return
+  const node = document.createElement('div')
+  node.className = `stage-frame frame-${frame}`
+  node.dataset.frame = frame
+  node.setAttribute('aria-hidden', 'true')
+  for (const name of ['m-oscuro', 'm-izq', 'm-filete', 'm-esq m-a', 'm-esq m-b', 'm-esq m-c', 'm-esq m-d']) part('span', name, node)
+  stage.prepend(node)
+  if (animated && !reducedMotion()) node.animate(appear, transition)
+}
+
+// Con una cita a la vista el marco suma un oscurecimiento suave a la izquierda, que entra y sale con ella.
+export function setFrameQuote(stage: HTMLElement, shown: boolean) {
+  stage.querySelector(':scope > .stage-frame')?.classList.toggle('con-cita', shown)
+}
+
 export function updateCardProgress(view: CardView, audio: HTMLMediaElement) {
   if (!view.progress || !view.time) return
   const duration = audio.duration
@@ -345,49 +435,67 @@ export function positionCard(node: HTMLElement, layout: CardLayout) {
   node.style.setProperty('--layout-scale', String(layout.width / layout.baseWidth))
 }
 
+// Palabras de un título, cada una en su caja para entrar por separado.
+function titleWords(title: HTMLElement, text: string, className: string) {
+  for (const piece of text.split(/(\s+)/u)) {
+    if (!piece.trim()) { title.append(piece); continue }
+    part('span', className, title, piece)
+  }
+}
+
 export function showCard(container: HTMLElement, card: Card, appearance: Appearance,
   options: { animated?: boolean; imageUrl?: string | null; videoUrl?: string | null; highlighted?: boolean } = {}): CardView {
   const layer = document.createElement('div')
   layer.className = 'stage-layer'
   const node = document.createElement('article')
   node.className = `card card--${card.kind}`
+  const effect = card.kind === 'quote' ? null : entranceEffect(card)
+  const visual = card.kind === 'image' || card.kind === 'video'
+  // Efectos del encargo 4: cada uno trae su propio dibujo, no solo su entrada.
+  const apertura = card.kind === 'cover' && effect === 'apertura'
+  const revelado = visual && effect === 'revelado'
+  const telon = card.kind === 'farewell'
   // Las citas tienen sus colores por variante; la paleta del episodio sigue en el resto de las tarjetas.
   if (card.kind !== 'quote') node.dataset.palette = appearance.palette ?? 'graphite'
-  node.classList.toggle('cover-editorial', card.kind === 'cover' && entranceEffect(card) === 'editorial')
-  if (node.classList.contains('cover-editorial')) {
-    const rule = document.createElement('span')
-    rule.className = 'cover-rule'
-    rule.setAttribute('aria-hidden', 'true')
-    node.append(rule)
+  node.classList.toggle('cover-editorial', card.kind === 'cover' && effect === 'editorial')
+  node.classList.toggle('cover-apertura', apertura)
+  node.classList.toggle('revelado', revelado)
+  node.classList.toggle('telon', telon)
+  const alpha = cardOpacity(card, appearance) / 100
+  if (apertura || telon) {
+    // El velo cubre la salida entera desde una esquina; va detrás de la tarjeta, dentro de la misma capa.
+    const velo = part('div', `stage-velo ${apertura ? 'velo-apertura' : 'velo-telon'}`, layer)
+    velo.setAttribute('aria-hidden', 'true')
+    velo.style.setProperty('--velo-alpha', String(alpha))
   }
+  if (node.classList.contains('cover-editorial')) part('span', 'cover-rule', node).setAttribute('aria-hidden', 'true')
+  if (apertura || telon) part('span', apertura ? 'cover-rule apertura-regla' : 'telon-regla', node).setAttribute('aria-hidden', 'true')
   node.classList.toggle('card--highlighted', !!options.highlighted)
-  node.style.setProperty('--card-width', `${appearance.size}cqw`)
-  node.style.setProperty('--card-alpha', String(cardOpacity(card, appearance) / 100))
+  node.style.setProperty('--card-width', `${apertura || telon ? standardWidth(card, appearance) : appearance.size}cqw`)
+  node.style.setProperty('--card-alpha', String(alpha))
   node.style.setProperty('--text-scale', String((card.textSize ?? 100) / 100))
   const quote = card.kind === 'quote' ? buildQuote(node, card, appearance) : null
   if (card.layout) positionCard(node, card.layout)
 
-  const visual = card.kind === 'image' || card.kind === 'video'
-  if (!quote && card.kind !== 'cover' && !visual) {
+  if (!quote && card.kind !== 'cover' && !visual && !telon) {
     const label = document.createElement('p')
     label.className = 'card-label'
     label.textContent = card.kind === 'farewell' ? 'Margen' : kinds[card.kind]
     node.append(label)
   }
 
-  if (!quote && (!visual || card.title)) {
+  // En la Apertura, el Revelado y la despedida lo que está vacío no se dibuja ni deja hueco.
+  if (!quote && (!visual || card.title) && !(revelado || ((apertura || telon) && !card.title.trim()))) {
     const title = document.createElement('h2')
     title.className = 'card-title'
     title.textContent = card.title || ' '
-    if (node.classList.contains('cover-editorial')) {
+    if (node.classList.contains('cover-editorial') || apertura) {
       title.replaceChildren()
-      for (const part of card.title.split(/(\s+)/u)) {
-        if (!part.trim()) { title.append(part); continue }
-        const word = document.createElement('span')
-        word.className = 'cover-word'
-        word.textContent = part
-        title.append(word)
-      }
+      titleWords(title, card.title, 'cover-word')
+    }
+    if (telon) {
+      title.replaceChildren()
+      titleWords(title, card.title, 'telon-word')
     }
     node.append(title)
   }
@@ -399,7 +507,8 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
     video.playsInline = true
     video.setAttribute('aria-label', card.title || 'Video del episodio')
     video.src = options.videoUrl
-    node.append(video)
+    if (revelado) part('div', 'photo-frame', node).append(video)
+    else node.append(video)
   }
 
   let image: HTMLImageElement | null = null
@@ -410,18 +519,24 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
     image.draggable = false
     image.src = options.imageUrl
     if (card.photoFocus) {
-      const frame = document.createElement('div')
-      frame.className = 'photo-frame'
       image.style.transformOrigin = card.photoFocus
-      frame.append(image)
-      node.append(frame)
-    } else node.append(image)
+      if (revelado) image.style.objectPosition = card.photoFocus
+    }
+    if (card.photoFocus || revelado) part('div', 'photo-frame', node).append(image)
+    else node.append(image)
   }
 
-  const detail = quote ? '' : card.text
+  // Pie de la copia: el título en cursiva y, si lo hay, el texto en versalitas.
+  if (revelado && (card.title.trim() || card.text.trim())) {
+    const caption = part('p', 'revelado-pie', node)
+    if (card.text.trim()) part('span', 'revelado-nota', caption, card.text)
+    if (card.title.trim()) part('em', 'revelado-titulo', caption, card.title)
+  }
+
+  const detail = quote || revelado || ((apertura || telon) && !card.text.trim()) ? '' : card.text
   if (detail) {
     const text = document.createElement('p')
-    text.className = 'card-detail'
+    text.className = telon ? 'card-detail telon-firma' : 'card-detail'
     text.textContent = detail
     node.append(text)
   }
@@ -455,11 +570,10 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
   }
 
   layer.append(node)
-  const animated = swapLayer(container, layer, options.animated ?? true)
+  const animated = swapLayer(container, layer, options.animated ?? true, apertura || revelado || telon)
   // Las citas entran con el efecto de su variante (enterQuote); el efecto elegido en el editor es para el resto.
   if (animated && !quote) {
-    const effect = entranceEffect(card)
-    if (card.photoFocus && image) image.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.04)' }],
+    if (card.photoFocus && image && !revelado) image.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.04)' }],
       { ...transition, duration: 8000 })
     if (node.classList.contains('cover-editorial')) {
       const words = node.querySelectorAll('.cover-word')
@@ -474,6 +588,41 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
       node.querySelector('.cover-rule')?.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
         { ...transition, duration: 1250, easing: settle })
     }
+    if (apertura) { // estudios/diseno-tarjetas/maquetas/variantes.js, portada
+      const timing = { easing: settle, fill: 'both' } as const
+      layer.querySelector('.stage-velo')?.animate(appear, { ...transition, duration: 1400 })
+      node.querySelector('.apertura-regla')?.animate({ transform: ['scaleX(0)', 'scaleX(1)'] }, { ...timing, duration: 900, delay: 600 })
+      const words = [...node.querySelectorAll('.cover-word')]
+      words.forEach((word, index) => word.animate(
+        { opacity: [0, 1], transform: ['translateY(.3em)', 'none'], filter: ['blur(10px)', 'blur(0)'] },
+        { ...timing, duration: 1300, delay: 900 + index * 110 }))
+      const after = 900 + words.length * 110 + 300
+      node.querySelector('.card-detail')?.animate({ opacity: [0, 1], letterSpacing: ['.12em', '0em'] }, { ...timing, duration: 1500, delay: after })
+      node.querySelector('.card-audio')?.animate(appear, { ...timing, duration: 700, delay: after + 600 })
+    }
+    if (revelado) { // la copia entra sobreexpuesta y se revela; el video, solo en su cuadro quieto
+      const timing = { easing: settle, fill: 'both' } as const
+      node.animate({ opacity: [0, 1], transform: ['translateY(1cqw)', 'none'] }, { ...timing, duration: 900 })
+      const copy = image ?? video
+      const exposure = copy?.animate({ filter: ['brightness(1.9) contrast(.6) saturate(.4)', 'brightness(1) contrast(1) saturate(1)'] },
+        { ...timing, duration: 1700, delay: 300 })
+      if (exposure) exposure.onfinish = () => exposure.cancel()
+      // Nunca hay filtro sobre el video en marcha: si se reproduce antes, el revelado termina de golpe.
+      video?.addEventListener('play', () => exposure?.finish(), { once: true })
+      image?.animate({ transform: ['scale(1.07)', 'scale(1)'] }, { duration: 9000, delay: 300, easing: 'linear', fill: 'both' })
+      for (const piece of node.querySelectorAll('.revelado-pie, .card-audio')) piece.animate(appear, { ...timing, duration: 700, delay: 1300 })
+    }
+    if (telon) { // cierre de telón: velo desde abajo, título palabra por palabra y la firma que cierra su espaciado
+      const timing = { easing: settle, fill: 'both' } as const
+      layer.querySelector('.stage-velo')?.animate(appear, { ...transition, duration: 1200 })
+      node.querySelector('.telon-regla')?.animate({ transform: ['scaleX(0)', 'scaleX(1)'] }, { ...timing, duration: 800, delay: 300 })
+      const words = [...node.querySelectorAll('.telon-word')]
+      words.forEach((word, index) => word.animate({ opacity: [0, 1], filter: ['blur(8px)', 'blur(0)'] },
+        { ...timing, duration: 1200, delay: 500 + index * 160 }))
+      const after = Math.max(1300, 500 + words.length * 160)
+      node.querySelector('.telon-firma')?.animate({ opacity: [0, 1], letterSpacing: ['.45em', '.26em'] }, { ...timing, duration: 1400, delay: after })
+      node.querySelector('.card-audio')?.animate(appear, { ...timing, duration: 700, delay: after + 600 })
+    }
     if (effect === 'gallery') {
       const visual = image?.parentElement?.classList.contains('photo-frame') ? image.parentElement : image ?? video
       visual?.animate([{ clipPath: 'inset(0 48% 0 48%)' }, { clipPath: 'inset(0)' }],
@@ -481,8 +630,8 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
       node.querySelector('.card-detail')?.animate([{ opacity: 0 }, { opacity: 1 }],
         { ...transition, duration: 1250, delay: 1200 })
     }
-    if (effect === 'rise') node.animate([{ transform: 'translateY(1.6cqw)' }, { transform: 'translateY(0)' }], transition)
-    if (effect === 'reveal') node.animate([{ clipPath: 'inset(-3cqw 100% -3cqw -3cqw)' }, { clipPath: 'inset(-3cqw)' }], transition)
+    if (effect === 'rise' && !telon) node.animate([{ transform: 'translateY(1.6cqw)' }, { transform: 'translateY(0)' }], transition)
+    if (effect === 'reveal' && !telon) node.animate([{ clipPath: 'inset(-3cqw 100% -3cqw -3cqw)' }, { clipPath: 'inset(-3cqw)' }], transition)
   }
   return { node, image, video, speaker, progress, time }
 }

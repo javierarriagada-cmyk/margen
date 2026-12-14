@@ -44,7 +44,7 @@
         <textarea id="text" rows="4" placeholder="Escribe aquí"></textarea>
         <div id="quote-highlight-tools" hidden>
           <label for="highlight-mode">Al destacar la frase</label>
-          <select id="highlight-mode"><option value="underline">Subrayar</option><option value="expand">Ampliar frase</option></select>
+          <select id="highlight-mode"><option value="marker">Marcatexto</option><option value="underline">Subrayar</option><option value="expand">Ampliar frase</option></select>
           <div class="action-row">
             <button id="set-highlight" class="button small" type="button" aria-describedby="quote-highlight-help" disabled>Resaltar frase</button>
             <button id="clear-highlight" class="button small" type="button" hidden>Quitar marca</button>
@@ -66,7 +66,7 @@
       <div id="entrance-effect-field" class="field">
         <label for="entrance-effect">Efecto de entrada</label>
         <div class="action-row">
-          <select id="entrance-effect"><option value="fade">Fundido</option><option value="rise">Ascenso suave</option><option value="reveal">Revelado lateral</option><option id="editorial-option" value="editorial">Título por capas</option><option id="gallery-option" value="gallery">Apertura de galería</option></select>
+          <select id="entrance-effect"><option value="fade">Fundido</option><option value="rise">Ascenso suave</option><option value="reveal">Revelado lateral</option><option id="apertura-option" value="apertura">Apertura</option><option id="editorial-option" value="editorial">Título por capas</option><option id="revelado-option" value="revelado">Revelado de copia</option><option id="gallery-option" value="gallery">Apertura de galería</option></select>
           <button id="preview-entrance-effect" type="button" class="button">Probar efecto</button>
         </div>
       </div>
@@ -127,6 +127,7 @@
         <h2 id="appearance-heading" class="section-label">Estilo del episodio</h2>
         <div class="field"><label for="palette">Paleta de las tarjetas</label><select id="palette"><option value="graphite">Grafito y ocre</option><option value="paper">Papel y tinta</option><option value="night">Azul noche y cobre</option></select>
         <label><input type="checkbox" id="camera-opening"> Empezar solo con cámara · Siguiente muestra el título</label>
+        <label><input type="checkbox" id="frame"> Marco de viñeta</label>
         <button id="preview-opening" class="button" type="button">Probar apertura</button></div>
         <div class="slider-label"><label for="size">Ancho predeterminado</label><output id="size-value" for="size"></output></div>
         <input id="size" type="range" min="24" max="46" value="36">

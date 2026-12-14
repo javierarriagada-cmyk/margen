@@ -262,3 +262,124 @@
 /* Cambio entre dos citas de la misma variante: el panel compartido se estira y la letra cambia encima. */
 .card.card--quote.quote-transition-content { background: none; box-shadow: none; }
 .quote-transition-content .q-filete { visibility: hidden; }
+
+/* ---------- Encargo 4: portada Apertura, imagen y video Revelado, despedida Cierre de telón, marcatexto y marco ----------
+   Medidas y curvas de estudios/diseno-tarjetas/maquetas/variantes.css. Los velos cubren la salida entera desde una
+   esquina; van en la capa de la tarjeta, detrás de ella, y siguen la opacidad de fondo de la tarjeta (--velo-alpha,
+   que con la del episodio, 78 %, da la del estudio). */
+.stage-velo { position: absolute; inset: 0; pointer-events: none; }
+.velo-apertura {
+  background: radial-gradient(ellipse 70% 80% at 0% 0%, rgb(var(--q-sombra) / calc(var(--velo-alpha, .78) * .846)),
+    rgb(var(--q-sombra) / calc(var(--velo-alpha, .78) * .385)) 55%, transparent 80%);
+}
+.velo-telon { background: radial-gradient(ellipse 80% 90% at 0% 100%, rgb(var(--q-sombra) / calc(var(--velo-alpha, .78) * .77)), transparent 70%); }
+
+/* Portada · Apertura: sin caja, arriba a la izquierda. */
+.card.cover-apertura {
+  --cover-width: var(--card-width);
+  margin-block-start: 11cqh; margin-inline-start: 1cqw; max-height: 84cqh; overflow: visible;
+  padding: 0; border: 0; background: none; box-shadow: none;
+  color: rgb(var(--q-marfil));
+}
+.card.cover-apertura.card--positioned { --cover-width: var(--layout-base-width); margin: 0; }
+/* Por encima del velo, que es un hermano absoluto anterior en la capa. */
+.card.cover-apertura:not(.card--positioned), .card.telon:not(.card--positioned) { position: relative; }
+.cover-apertura .apertura-regla { width: calc(5.4 * var(--unit)); height: .18cqw; margin: 0 0 calc(1.6 * var(--unit)); background: rgb(var(--q-ocre)); }
+.card.cover-apertura .card-title {
+  font: italic 600 calc(6.1 * var(--type-unit)) / .98 'Cormorant Garamond', Georgia, serif;
+  color: rgb(var(--q-marfil)); text-wrap: balance; text-shadow: 0 0 .25em rgb(0 0 0 / .35);
+}
+.cover-apertura .cover-word { mask-image: none; }
+.card.cover-apertura .card-detail {
+  margin-top: calc(1.8 * var(--unit));
+  font: italic 400 calc(1.9 * var(--type-unit)) / 1.25 Lora, Georgia, serif;
+  color: rgb(var(--q-ocre-claro)); text-shadow: 0 0 .4em rgb(0 0 0 / .5);
+}
+
+/* Despedida · Cierre de telón: sin caja, abajo a la izquierda, sin la etiqueta. */
+.card.telon {
+  align-self: flex-end; margin-block-end: 14cqh; margin-inline-start: 1cqw; max-height: 84cqh; overflow: visible;
+  padding: 0; border: 0; background: none; box-shadow: none;
+  color: rgb(var(--q-marfil));
+}
+.card.telon.card--positioned { margin: 0; }
+.telon-regla { display: block; width: calc(3.4 * var(--unit)); height: .16cqw; margin-bottom: calc(1.4 * var(--unit)); background: rgb(var(--q-ocre)); transform-origin: left; }
+.card.telon .card-title {
+  font: italic 500 calc(3.6 * var(--type-unit)) / 1.05 'Cormorant Garamond', Georgia, serif;
+  color: rgb(var(--q-marfil)); text-wrap: balance; text-shadow: 0 0 .3em rgb(0 0 0 / .45);
+}
+.telon-word { display: inline-block; max-width: 100%; }
+.card.telon .telon-firma {
+  margin-top: calc(1.2 * var(--unit));
+  font: 600 calc(.78 * var(--type-unit)) / 1.5 Inter, sans-serif; letter-spacing: .26em; text-transform: uppercase;
+  color: rgb(var(--q-ocre-claro)); text-shadow: 0 0 .5em rgb(0 0 0 / .7), 0 1px 2px rgb(0 0 0 / .7);
+}
+/* El reproductor de la portada y de la despedida, sin caja, como en Verso. */
+.cover-apertura .card-audio, .telon .card-audio {
+  max-width: calc(24 * var(--unit)); margin-top: calc(1.4 * var(--unit)); padding-top: 0; border-top: 0;
+  font-size: calc(.85 * var(--unit)); gap: calc(.8 * var(--unit));
+  color: rgb(var(--q-ocre-claro)); text-shadow: 0 0 .5em rgb(0 0 0 / .7), 0 1px 2px rgb(0 0 0 / .7);
+}
+.cover-apertura .card-speaker, .telon .card-speaker {
+  width: max(2.9 * var(--unit), 25px); height: max(2.9 * var(--unit), 25px);
+  color: rgb(var(--q-ocre-claro)); background: rgb(var(--q-sombra) / .28); border-color: rgb(var(--q-ocre-claro) / .85);
+  box-shadow: 0 0 .9em rgb(0 0 0 / .45), 0 1px 2px rgb(0 0 0 / .55);
+}
+.cover-apertura .card-speaker:hover, .cover-apertura .card-speaker[aria-pressed=true],
+.telon .card-speaker:hover, .telon .card-speaker[aria-pressed=true] { color: rgb(var(--q-grafito)); background: rgb(var(--q-ocre-claro)); }
+.cover-apertura .card-audio progress::-webkit-progress-bar, .telon .card-audio progress::-webkit-progress-bar { background: rgb(var(--q-ocre-claro) / .3); }
+.cover-apertura .card-audio progress::-webkit-progress-value, .telon .card-audio progress::-webkit-progress-value { background: rgb(var(--q-ocre-claro)); }
+
+/* Imagen y video · Revelado de copia: la foto en un paspartú marfil, con su pie. */
+.card.revelado {
+  padding: calc(.8 * var(--unit)) calc(.8 * var(--unit)) calc(1.1 * var(--unit));
+  border-top: 0;
+  background: rgb(var(--q-marfil) / min(1, calc(var(--card-alpha, .78) * 1.22)));
+  box-shadow: 0 .6cqw 2.6cqw rgb(0 0 0 / .35);
+  color: rgb(var(--q-tinta));
+}
+.revelado .photo-frame { overflow: hidden; }
+.revelado .card-image, .revelado .card-video { width: 100%; max-height: 63cqh; object-fit: cover; }
+.revelado-pie { display: flex; justify-content: space-between; align-items: baseline; gap: calc(1 * var(--unit)); margin: calc(.9 * var(--unit)) 0 0; }
+.revelado-nota {
+  font: 500 calc(.74 * var(--type-unit)) / 1.3 Inter, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+  color: rgb(var(--q-ocre-tinta)); white-space: pre-wrap;
+}
+.revelado-titulo { font: italic 400 calc(.98 * var(--type-unit)) / 1.25 Lora, Georgia, serif; color: rgb(var(--q-tinta)); white-space: pre-wrap; }
+.revelado .card-audio {
+  margin-top: calc(.9 * var(--unit)); padding-top: calc(.8 * var(--unit));
+  border-top-color: rgb(var(--q-ocre-tinta) / .35); color: rgb(var(--q-ocre-tinta));
+  font-size: calc(.85 * var(--unit)); gap: calc(.8 * var(--unit));
+}
+.revelado .card-speaker { width: max(2.6 * var(--unit), 25px); height: max(2.6 * var(--unit), 25px); color: rgb(var(--q-tinta)); background: transparent; border-color: rgb(var(--q-ocre-tinta)); }
+.revelado .card-speaker:hover, .revelado .card-speaker[aria-pressed=true] { color: rgb(var(--q-marfil)); background: rgb(var(--q-ocre-tinta)); }
+.revelado .card-speaker:focus-visible { outline-color: rgb(var(--q-tinta)); }
+.revelado .card-audio progress::-webkit-progress-bar { background: rgb(var(--q-ocre-tinta) / .25); }
+.revelado .card-audio progress::-webkit-progress-value { background: rgb(var(--q-ocre-tinta)); }
+
+/* Resaltado · Marcatexto: una barra ocre al 34 % de .34 em barre la frase; el resto de la cita baja a la mitad.
+   Solo pinta detrás: no mueve la tarjeta ni el texto. */
+.card.quote-marker .quote-highlight {
+  border-radius: 0; text-decoration: none; transition: none;
+  background-color: transparent;
+  background-image: linear-gradient(rgb(var(--q-ocre) / .34), rgb(var(--q-ocre) / .34));
+  background-repeat: no-repeat; background-position: 0 88%; background-size: 0% .34em;
+}
+.card.quote-marker.card--highlighted .quote-highlight { background-color: transparent; background-size: 100% .34em; }
+.card.q-pagina.quote-marker .quote-highlight { background-image: linear-gradient(rgb(197 140 70 / .38), rgb(197 140 70 / .38)); }
+.card.quote-marker.card--highlighted .quote-resto { opacity: .5; }
+
+/* Marco A · Viñeta: debajo de la tarjeta, en la misma Fuente de navegador. Es la única excepción al lienzo
+   transparente y solo se dibuja si el episodio lo activa. */
+.stage-frame { position: absolute; inset: 0; pointer-events: none; }
+.stage-frame > span { position: absolute; }
+.frame-vineta .m-oscuro { inset: 0; background: radial-gradient(ellipse 78% 82% at 55% 48%, transparent 58%, rgb(0 0 0 / .42) 100%); }
+.frame-vineta .m-izq { inset: 0; background: linear-gradient(90deg, rgb(0 0 0 / .18), transparent 45%); opacity: 0; transition: opacity .9s ease-in-out; }
+.frame-vineta.con-cita .m-izq { opacity: 1; }
+.frame-vineta .m-filete { inset: 2.2cqw; border: 1px solid rgb(var(--q-marfil) / .16); }
+.frame-vineta .m-esq { width: 1.2cqw; height: 1.2cqw; border: 0 solid rgb(var(--q-ocre) / .85); }
+.frame-vineta .m-a { left: 2.2cqw; top: 2.2cqw; border-left-width: .12cqw; border-top-width: .12cqw; }
+.frame-vineta .m-b { right: 2.2cqw; top: 2.2cqw; border-right-width: .12cqw; border-top-width: .12cqw; }
+.frame-vineta .m-c { left: 2.2cqw; bottom: 2.2cqw; border-left-width: .12cqw; border-bottom-width: .12cqw; }
+.frame-vineta .m-d { right: 2.2cqw; bottom: 2.2cqw; border-right-width: .12cqw; border-bottom-width: .12cqw; }
+@media (prefers-reduced-motion: reduce) { .frame-vineta .m-izq { transition: none; } }

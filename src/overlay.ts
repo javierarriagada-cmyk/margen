@@ -1,10 +1,11 @@
-import { clearCard, setCardVisibility, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
+import { clearCard, setCardVisibility, setFrame, setFrameQuote, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
 import type { CardView } from './card.js'
 import { companionCard } from './model.js'
 import type { AudioState, OverlayMessage, Playback, Stage } from './model.js'
 
 type OverlayEvent = OverlayMessage | { type: 'connection'; token: string }
 
+const frame = document.querySelector<HTMLElement>('.stage')!
 const output = document.querySelector<HTMLElement>('#output')!
 const primary = document.querySelector<HTMLElement>('#primary')!
 const companion = document.querySelector<HTMLElement>('#companion')!
@@ -79,6 +80,9 @@ function setStage(next: Stage | null, animated = true) {
     clearCard(primary)
     view = null
   }
+  // El marco del episodio queda debajo de la tarjeta y no se va con ↑; sin sesión no hay marco.
+  setFrame(frame, next?.appearance ?? null, animated)
+  setFrameQuote(frame, next?.card.kind === 'quote' && !next.hidden)
 }
 
 function trackPlayback(media: HTMLMediaElement) {
@@ -134,6 +138,7 @@ source.onmessage = (message) => {
   if (event.type === 'visibility' && stage?.revision === event.revision) {
     stage.hidden = event.hidden
     setCardVisibility(output, !event.hidden)
+    setFrameQuote(frame, stage.card.kind === 'quote' && !event.hidden)
   }
   if (event.type === 'companion' && stage?.revision === event.revision) {
     stage.companionVisible = event.shown

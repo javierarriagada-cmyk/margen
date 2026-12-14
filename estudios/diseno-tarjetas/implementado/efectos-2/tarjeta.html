@@ -1,0 +1,87 @@
+<!doctype html>
+<!--
+  Efectos del encargo 4 dibujados por Margen: usa tal cual dist/card.js y dist/ui/card.css (correr `npm run build` antes).
+  Parámetros:
+    efecto=portada|imagen|video|despedida|despedida-salida|marcatexto|marco
+    v=grafito|pagina|epigrafe   variante de la cita (marcatexto y marco)
+    marco=1                     dibuja el marco de viñeta debajo de la tarjeta
+    final=1                     sin animación: el estado en que queda la tarjeta
+  captura.cjs mueve el tiempo con window.ir.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/dist/ui/card.css">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  #camara { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  .stage { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  #reloj { position: absolute; right: 18px; bottom: 14px; z-index: 9; font: 600 22px/1 Inter, sans-serif;
+    color: #fff; background: rgb(0 0 0 / .55); padding: 6px 10px; border-radius: 4px; }
+  #reloj:empty { display: none; }
+</style>
+</head>
+<body class="overlay">
+<img id="camara" alt="">
+<main class="stage"><div id="output" class="stage-output"><div id="primary" class="stage-plane"></div></div></main>
+<div id="reloj"></div>
+<script type="module">
+import { clearCard, setFrame, setFrameQuote, setQuoteHighlight, showCard } from '/dist/card.js'
+import { citas, params, ponerFondo, congelar } from '../../maquetas/comun.js'
+
+const appearance = { size: 36, opacity: 78 }  // valores de un episodio nuevo (src/store.ts)
+if (params.get('marco') === '1') appearance.frame = 'vineta'
+const stage = document.querySelector('.stage')
+const primary = document.getElementById('primary')
+const efecto = params.get('efecto') ?? 'portada'
+const animated = params.get('final') !== '1'
+const id = () => crypto.randomUUID()
+await ponerFondo('oscura')
+await Promise.all(['400 20px Lora', 'italic 400 20px Lora', '400 20px Inter', '500 20px Inter', '600 20px Inter',
+  'italic 500 20px "Cormorant Garamond"', 'italic 600 20px "Cormorant Garamond"'].map(f => document.fonts.load(f, 'áé«»')))
+await document.fonts.ready
+
+const enCurso = (view) => {
+  if (view.progress) view.progress.value = .38
+  if (view.time) view.time.textContent = '0:12'
+}
+setFrame(stage, appearance, false)
+if (efecto === 'portada') {
+  showCard(primary, { id: id(), kind: 'cover', title: 'Reyes que no quieren reyes pero que reinan lo mismo',
+    text: 'Una milonga de José Larralde', entranceEffect: 'apertura' }, appearance, { animated })
+}
+if (efecto === 'imagen') {
+  showCard(primary, { id: id(), kind: 'image', title: 'El campo y la cerradura', text: 'Lámina de prueba',
+    image: { id: id(), name: 'imagen-prueba.png', extension: 'png' }, entranceEffect: 'revelado' }, appearance,
+  { animated, imageUrl: '/estudios/diseno-tarjetas/fondos/imagen-prueba.png' })
+}
+if (efecto === 'video') {
+  const view = showCard(primary, { id: id(), kind: 'video', title: 'El campo y la cerradura', text: '',
+    video: { id: id(), name: 'video-prueba.mp4', extension: 'mp4' }, entranceEffect: 'revelado' }, appearance,
+  { animated, videoUrl: '/video-prueba.mp4' })
+  await new Promise(r => view.video.readyState >= 2 ? r() : view.video.addEventListener('loadeddata', r, { once: true }))
+}
+if (efecto === 'despedida' || efecto === 'despedida-salida') {
+  const salida = efecto === 'despedida-salida'
+  showCard(primary, { id: id(), kind: 'farewell', title: 'Gracias por quedarse hasta el final', text: 'J. Arriagada · Preguntas Incómodas' },
+    appearance, { animated: animated && !salida })
+  if (salida) clearCard(primary, true)
+}
+if (efecto === 'marcatexto' || efecto === 'marco') {
+  const cita = citas.larga
+  const texto = cita.texto
+  const frase = 'Que he de dormirme en ella los hombres no supieron,\ny que hemos'
+  const start = texto.indexOf(frase)
+  const card = { id: id(), kind: 'quote', title: cita.autor, text: texto, variant: params.get('v') ?? 'grafito',
+    highlight: { start, end: start + frase.length }, highlightMode: 'marker',
+    audio: { id: id(), name: 'extracto.wav', extension: 'wav' } }
+  const view = showCard(primary, card, appearance, { animated: false, highlighted: efecto === 'marcatexto' && !animated })
+  enCurso(view)
+  setFrameQuote(stage, true)
+  if (efecto === 'marcatexto' && animated) setQuoteHighlight(view, true)
+}
+if (animated) congelar()
+window.listo = true
+</script>
+</body>
+</html>

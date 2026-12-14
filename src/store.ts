@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, basename, dirname, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { audioTypes, entranceEffects, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
+import { audioTypes, effectKinds, entranceEffects, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
 import type { AudioAsset, Episode, EpisodeSummary, ImageAsset, MediaAsset, VideoAsset } from './model.js'
 
 const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
@@ -22,7 +22,7 @@ function validLayout(layout: Episode['cards'][number]['layout']) {
 export function newEpisode(): Episode {
   return {
     version: 1, id: randomUUID(), appearance: { size: 36, opacity: 78 }, cards: [
-      { id: randomUUID(), kind: 'cover', title: '', text: '', entranceEffect: 'editorial' },
+      { id: randomUUID(), kind: 'cover', title: '', text: '', entranceEffect: 'apertura' },
       { id: randomUUID(), kind: 'farewell', title: 'Gracias por acompañarme', text: '' },
     ],
   }
@@ -38,9 +38,10 @@ function validate(episode: Episode) {
     throw new Error('El tamaño o la opacidad están fuera de rango.')
   }
   const seen = new Set<string>()
-  const { palette, cameraOpening } = episode.appearance
+  const { palette, cameraOpening, frame } = episode.appearance
   if ((palette !== undefined && !['graphite', 'paper', 'night'].includes(palette)) ||
-      (cameraOpening !== undefined && typeof cameraOpening !== 'boolean')) throw new Error('El estilo del episodio no es válido.')
+      (cameraOpening !== undefined && typeof cameraOpening !== 'boolean') ||
+      (frame !== undefined && (typeof frame !== 'string' || !Object.hasOwn(frames, frame)))) throw new Error('El estilo del episodio no es válido.')
   for (const [index, card] of episode.cards.entries()) {
     requireId(card?.id)
     if (seen.has(card.id) || !Object.hasOwn(kinds, card.kind) ||
@@ -61,7 +62,7 @@ function validate(episode: Episode) {
       card.textOpacity < textOpacityRange.min || card.textOpacity > textOpacityRange.max)) {
       throw new Error('La opacidad de la letra está fuera de rango.')
     }
-    if (card.highlightMode !== undefined && (card.kind !== 'quote' || !['underline', 'expand'].includes(card.highlightMode))) {
+    if (card.highlightMode !== undefined && (card.kind !== 'quote' || typeof card.highlightMode !== 'string' || !Object.hasOwn(highlightModes, card.highlightMode))) {
       throw new Error('El efecto de la frase no es válido.')
     }
     if (card.photoFocus !== undefined && (card.kind !== 'image' || !['left', 'center', 'right', 'top', 'bottom'].includes(card.photoFocus))) {
@@ -70,6 +71,10 @@ function validate(episode: Episode) {
     if (card.entranceEffect === 'editorial' && card.kind !== 'cover') throw new Error('El título por capas requiere una portada.')
     if ((card.coverEffect === 'gallery' || card.entranceEffect === 'gallery') && card.kind !== 'image' && card.kind !== 'video') {
       throw new Error('La apertura de galería requiere una imagen o un video.')
+    }
+    if ((card.coverEffect === 'apertura' || card.entranceEffect === 'apertura') && card.kind !== 'cover') throw new Error('La apertura requiere una portada.')
+    if ((card.coverEffect === 'revelado' || card.entranceEffect === 'revelado') && !effectKinds.revelado!.includes(card.kind)) {
+      throw new Error('El revelado de copia requiere una imagen o un video.')
     }
     if (card.highlight !== undefined && (card.kind !== 'quote' || !validHighlight(card.text, card.highlight))) {
       throw new Error('La frase destacada de una cita no es válida.')
