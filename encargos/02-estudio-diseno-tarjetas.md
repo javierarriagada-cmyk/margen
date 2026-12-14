@@ -39,7 +39,12 @@ Propón **entre 4 y 6 variantes** de tarjeta de cita que funcionen juntas en un 
 ### Pedidos explícitos de Javier (agregados el 13-12)
 
 - **Transparencia independiente.** A Javier le gusta que el fondo de la tarjeta sea transparente sin que la letra pierda fuerza. Hoy el fondo parte en 78 % y el texto conserva su opacidad. Todas las variantes tienen que mantener esa separación: la opacidad del fondo y la de la letra se ajustan por separado. Muestra al menos una variante con el fondo muy transparente, o sin fondo, donde la letra se siga leyendo sobre cámara clara y oscura (sombra, contorno suave, desenfoque detrás u otro recurso que encuentres en los referentes).
-- **Efectos.** Propón entradas, salidas y transiciones entre citas más trabajadas que las actuales (fundido, ascenso suave, revelado lateral). Por ejemplo: palabra por palabra, verso por verso o desenfoque a foco. Para cada efecto indica la duración y cuándo conviene, pensando en que Javier comenta la cita en cámara mientras está a la vista.
+- **Efectos.** Propón entradas, salidas y transiciones entre citas más trabajadas que las actuales (fundido, ascenso suave, revelado lateral). Por ejemplo: palabra por palabra, verso por verso o desenfoque a foco. Para cada efecto indica la duración y cuándo conviene, pensando en que Javier comenta la cita en cámara mientras está a la vista. Javier considera **básicos todos los efectos actuales**, no solo los de las citas. Incluye también:
+  - la **portada**, con el título y el subtítulo del episodio (hoy: fundido, ascenso suave, revelado lateral y título por capas, en `entranceEffects` de `src/model.ts` y su animación en `ui/card.css` y `src/card.ts`). Es lo primero que ve el espectador y debe verse como la apertura de un videoensayo profesional;
+  - las tarjetas de **imagen**, **video** y la **despedida**;
+  - el **resaltado de frase** dentro de una cita (subrayado y ampliación).
+
+  Para comparar, registra primero cómo se ven hoy (secuencia de cuadros o video corto de cada efecto actual) y después muestra las propuestas de la misma forma. Una captura fija no sirve para juzgar un efecto.
 - **Marco de pantalla completa.** Además de la tarjeta, Javier quiere un diseño para el **cuadro entero del video**: un marco, un borde, viñeta, márgenes con textura, una franja con el nombre del canal o del episodio, o lo que veas en los referentes. Se mostraría siempre, o por segmentos, encima de la cámara. Propón entre 2 y 3 marcos, con capturas sobre cámara a 1920×1080, combinados con las variantes de tarjeta. Indica si el marco debe convivir con la tarjeta o cambiar cuando aparece una cita. También es una capa transparente para OBS, así que va en la misma Fuente de navegador.
 
 ## 4. Alternancia automática
