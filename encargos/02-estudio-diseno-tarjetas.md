@@ -36,6 +36,12 @@ Propón **entre 4 y 6 variantes** de tarjeta de cita que funcionen juntas en un 
 - para qué tipo de cita sirve mejor (verso suelto, estrofa larga, frase de cierre…);
 - qué regla de `AGENTS.md` rompe, si rompe alguna.
 
+### Pedidos explícitos de Javier (agregados el 13-12)
+
+- **Transparencia independiente.** A Javier le gusta que el fondo de la tarjeta sea transparente sin que la letra pierda fuerza. Hoy el fondo parte en 78 % y el texto conserva su opacidad. Todas las variantes tienen que mantener esa separación: la opacidad del fondo y la de la letra se ajustan por separado. Muestra al menos una variante con el fondo muy transparente, o sin fondo, donde la letra se siga leyendo sobre cámara clara y oscura (sombra, contorno suave, desenfoque detrás u otro recurso que encuentres en los referentes).
+- **Efectos.** Propón entradas, salidas y transiciones entre citas más trabajadas que las actuales (fundido, ascenso suave, revelado lateral). Por ejemplo: palabra por palabra, verso por verso o desenfoque a foco. Para cada efecto indica la duración y cuándo conviene, pensando en que Javier comenta la cita en cámara mientras está a la vista.
+- **Marco de pantalla completa.** Además de la tarjeta, Javier quiere un diseño para el **cuadro entero del video**: un marco, un borde, viñeta, márgenes con textura, una franja con el nombre del canal o del episodio, o lo que veas en los referentes. Se mostraría siempre, o por segmentos, encima de la cámara. Propón entre 2 y 3 marcos, con capturas sobre cámara a 1920×1080, combinados con las variantes de tarjeta. Indica si el marco debe convivir con la tarjeta o cambiar cuando aparece una cita. También es una capa transparente para OBS, así que va en la misma Fuente de navegador.
+
 ## 4. Alternancia automática
 
 Propón la regla con que Margen asignaría la variante a cada cita al crear el episodio con **Pegar guion** (ver `encargos/01-pegar-guion.md`). Tiene que poder calcularse sin IA, solo con el texto de la cita y su posición en el episodio: largo, número de líneas, si es la primera o la última, qué variante tuvo la anterior… La idea es que se vea variado sin verse caótico. Muestra cómo quedaría la secuencia de variantes para las 7 citas de `test/fixtures/guion-clipboard.html`. Después Javier podrá cambiar la de cualquier tarjeta a mano.
