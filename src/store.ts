@@ -3,9 +3,14 @@ import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writ
 import { join, basename, dirname, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { audioTypes, effectKinds, entranceEffects, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
-import type { AudioAsset, Episode, EpisodeSummary, ImageAsset, MediaAsset, VideoAsset } from './model.js'
+import type { AudioAsset, Episode, EpisodeSong, EpisodeSummary, ImageAsset, MediaAsset, SongRange, VideoAsset } from './model.js'
+import { clipKey, decodePeaks, validGain, validSongRange } from './song.js'
 
 const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+const validPeaks = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.peaks$/
+// Una canción de episodio puede ser larga (un WAV de 12 minutos ya pasa de 128 MiB), pero no ilimitada.
+export const maxSongBytes = 1024 * 1024 * 1024
+const maxSongSeconds = 4 * 60 * 60
 
 function requireId(id: string) {
   if (typeof id !== 'string' || !validId.test(id)) throw new Error('Identificador inválido.')
@@ -28,11 +33,23 @@ export function newEpisode(): Episode {
   }
 }
 
-function validate(episode: Episode) {
+function validAudio(asset: AudioAsset | undefined) {
+  return Boolean(asset) && typeof asset === 'object' && typeof asset!.name === 'string' &&
+    Object.hasOwn(audioTypes, asset!.extension) && typeof asset!.id === 'string' && validId.test(asset!.id)
+}
+
+function validSong(song: EpisodeSong) {
+  return Boolean(song) && typeof song === 'object' && validAudio(song.asset) &&
+    typeof song.duration === 'number' && Number.isFinite(song.duration) && song.duration > 0 && song.duration <= maxSongSeconds &&
+    (song.peaks === undefined || (typeof song.peaks === 'string' && validPeaks.test(song.peaks))) && validGain(song.gain)
+}
+
+export function validate(episode: Episode) {
   if (episode?.version !== 1 || !Array.isArray(episode.cards) || episode.cards.length < 2) {
     throw new Error('El formato del episodio no es válido.')
   }
   requireId(episode.id)
+  if (episode.song !== undefined && !validSong(episode.song)) throw new Error('La canción del episodio no es válida.')
   const { size, opacity } = episode.appearance ?? {}
   if (!Number.isInteger(size) || size < 24 || size > 46 || !Number.isInteger(opacity) || opacity < 30 || opacity > 100) {
     throw new Error('El tamaño o la opacidad están fuera de rango.')
@@ -101,22 +118,50 @@ function validate(episode: Episode) {
     if (card.videoLayout !== undefined && (card.kind !== 'quote' || !card.video || !validLayout(card.videoLayout))) {
       throw new Error('La posición del video asociado no es válida.')
     }
+    if (card.songRange !== undefined) {
+      if ((card.kind !== 'quote' && card.kind !== 'cover') || !episode.song) throw new Error('Un tramo de canción requiere una cita o la portada de un episodio con canción.')
+      if (!validSongRange(card.songRange, episode.song.duration)) throw new Error('Un tramo de la canción no es válido: revisa que el final quede después del inicio, dentro de la canción y a no más de 11 s del inicio.')
+      if (!card.audio) throw new Error('Falta el audio de un tramo de la canción.')
+    }
     if (card.audio !== undefined) {
-      if (card.kind !== 'quote' || !card.audio || typeof card.audio.name !== 'string' ||
-        !Object.hasOwn(audioTypes, card.audio.extension)) throw new Error('El audio de una cita no es válido.')
-      requireId(card.audio.id)
+      // La portada solo lleva audio cuando es un tramo de la canción; las citas pueden llevar audio propio.
+      if (!(card.kind === 'quote' || (card.kind === 'cover' && card.songRange)) || !validAudio(card.audio)) {
+        throw new Error('El audio de una cita no es válido.')
+      }
     }
   }
 }
 
 export class EpisodeStore {
+  // Archivos de canción, forma de onda y tramos creados en esta sesión y todavía sin guardar en el episodio: al
+  // guardar se borran los que ya no use ninguna tarjeta, para que no se acumulen WAV huérfanos.
+  private pending = new Map<string, Set<string>>()
+  // Tramo con que se generó cada WAV de canción en esta sesión, para no guardar un tramo con un WAV que no le corresponde.
+  private clipRanges = new Map<string, string>()
+
   constructor(private root: string) {}
+
+  private remember(id: string, path: string) {
+    const files = this.pending.get(id) ?? new Set<string>()
+    files.add(path)
+    this.pending.set(id, files)
+  }
 
   private folder(id: string) { return join(this.root, requireId(id)) }
 
   audioPath(id: string, asset: AudioAsset) {
     if (!Object.hasOwn(audioTypes, asset.extension)) throw new Error('Formato de audio no compatible.')
     return join(this.folder(id), 'audio', `${requireId(asset.id)}.${asset.extension}`)
+  }
+
+  songPath(id: string, asset: Pick<AudioAsset, 'id' | 'extension'>) {
+    if (!Object.hasOwn(audioTypes, asset.extension)) throw new Error('Formato de audio no compatible.')
+    return join(this.folder(id), 'song', `${requireId(asset.id)}.${asset.extension}`)
+  }
+
+  peaksPath(id: string, name: string) {
+    if (typeof name !== 'string' || !validPeaks.test(name)) throw new Error('Forma de onda inválida.')
+    return join(this.folder(id), 'song', name)
   }
 
   imagePath(id: string, asset: Pick<ImageAsset, 'id' | 'extension'>) {
@@ -147,6 +192,46 @@ export class EpisodeStore {
     return this.importFile(path, (asset) => this.videoPath(id, asset))
   }
 
+  async importSong(id: string, path: string): Promise<AudioAsset> {
+    if ((await stat(path)).size > maxSongBytes) throw new Error('La canción es demasiado grande (más de 1 GiB).')
+    const asset = await this.importFile(path, (item) => this.songPath(id, item))
+    this.remember(id, this.songPath(id, asset))
+    return asset
+  }
+
+  // Guarda la forma de la onda ya calculada junto a la canción, con el mismo identificador.
+  async saveSongPeaks(id: string, song: AudioAsset, bytes: ArrayBuffer): Promise<string> {
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 64 * 1024 * 1024) throw new Error('La forma de la onda es demasiado grande.')
+    decodePeaks(bytes)
+    const name = `${requireId(song.id)}.peaks`
+    const destination = this.peaksPath(id, name)
+    await mkdir(dirname(destination), { recursive: true })
+    await writeFile(destination, Buffer.from(bytes), { flush: true })
+    this.remember(id, destination)
+    return name
+  }
+
+  async saveSongClip(id: string, range: SongRange, gain: number, bytes: ArrayBuffer): Promise<AudioAsset> {
+    if (!range || !Number.isFinite(range.start) || !Number.isFinite(range.end)) throw new Error('El tramo no es válido.')
+    if (!validGain(gain)) throw new Error('El volumen de la canción no es válido.')
+    const asset = await this.writeClip(id, bytes, 'Tramo de la canción.wav')
+    this.clipRanges.set(asset.id, clipKey(range, gain))
+    this.remember(id, this.audioPath(id, asset))
+    return asset
+  }
+
+  // Al pegar un guion se crea un episodio nuevo: la canción y su forma de onda pasan a su carpeta.
+  async copySong(from: string, to: string, song: EpisodeSong) {
+    if (!validSong(song)) throw new Error('La canción del episodio no es válida.')
+    const files = [[this.songPath(from, song.asset), this.songPath(to, song.asset)]]
+    if (song.peaks) files.push([this.peaksPath(from, song.peaks), this.peaksPath(to, song.peaks)])
+    for (const [source, destination] of files) {
+      await mkdir(dirname(destination!), { recursive: true })
+      await copyFile(source!, destination!, constants.COPYFILE_EXCL)
+      this.remember(to, destination!)
+    }
+  }
+
   private async importFile(path: string, resolveDestination: (asset: MediaAsset) => string): Promise<MediaAsset> {
     const asset = { id: randomUUID(), name: basename(path), extension: extname(path).slice(1).toLowerCase() }
     const destination = resolveDestination(asset)
@@ -167,6 +252,10 @@ export class EpisodeStore {
   }
 
   async saveClip(id: string, bytes: ArrayBuffer): Promise<AudioAsset> {
+    return this.writeClip(id, bytes, 'Extracto de la cita.wav')
+  }
+
+  private async writeClip(id: string, bytes: ArrayBuffer, name: string): Promise<AudioAsset> {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength <= 44 || bytes.byteLength > maxClipBytes) {
       throw new Error('El tamaño del extracto está fuera de rango.')
     }
@@ -175,7 +264,7 @@ export class EpisodeStore {
       clip.readUInt32LE(4) !== clip.length - 8 || clip.readUInt32LE(40) !== clip.length - 44) {
       throw new Error('El formato del extracto no es válido.')
     }
-    const asset = { id: randomUUID(), name: 'Extracto de la cita.wav', extension: 'wav' }
+    const asset = { id: randomUUID(), name, extension: 'wav' }
     const destination = this.audioPath(id, asset)
     await mkdir(join(this.folder(id), 'audio'), { recursive: true })
     try {
@@ -214,13 +303,75 @@ export class EpisodeStore {
     return episode
   }
 
+  // Comprueba que el WAV de un tramo sea el de ese tramo: mismo largo en muestras y, si se generó en esta sesión,
+  // generado para ese mismo inicio y final y con el volumen actual de la canción.
+  private async checkSongClip(episode: Episode, card: Episode['cards'][number]) {
+    const { songRange, audio } = card
+    if (!songRange || !audio || !episode.song) return
+    const generated = this.clipRanges.get(audio.id)
+    const mismatch = new Error('El audio de un tramo de la canción no corresponde a su inicio, su final o el volumen de la canción. Vuelve a guardar.')
+    if (generated !== undefined && generated !== clipKey(songRange, episode.song.gain ?? 0)) throw mismatch
+    if (audio.extension !== 'wav') throw mismatch
+    const file = await open(this.audioPath(episode.id, audio), 'r')
+    try {
+      const header = Buffer.alloc(44)
+      await file.read(header, 0, 44, 0)
+      const channels = header.readUInt16LE(22)
+      const rate = header.readUInt32LE(24)
+      const frames = channels ? header.readUInt32LE(40) / (channels * 2) : 0
+      const expected = Math.min(Math.round(songRange.end * rate), Math.round(episode.song.duration * rate)) - Math.round(songRange.start * rate)
+      if (header.toString('ascii', 0, 4) !== 'RIFF' || !rate || Math.abs(frames - expected) > 1) throw mismatch
+    } finally {
+      await file.close()
+    }
+  }
+
+  private async previous(id: string) {
+    try {
+      return JSON.parse(await readFile(join(this.folder(id), 'episode.json'), 'utf8')) as Episode
+    } catch {
+      return undefined
+    }
+  }
+
+  // Después de guardar, borra la canción y la forma de onda que se reemplazaron y los WAV de tramos que ya no usa
+  // ninguna tarjeta. Solo toca archivos de la canción o de tramos; el resto del audio queda como siempre.
+  private async collect(episode: Episode, previous: Episode | undefined) {
+    const kept = new Set<string>()
+    if (episode.song) {
+      kept.add(this.songPath(episode.id, episode.song.asset))
+      if (episode.song.peaks) kept.add(this.peaksPath(episode.id, episode.song.peaks))
+    }
+    for (const card of episode.cards) if (card.audio) kept.add(this.audioPath(episode.id, card.audio))
+    const candidates = new Set(this.pending.get(episode.id) ?? [])
+    try {
+      if (previous?.song) {
+        candidates.add(this.songPath(episode.id, previous.song.asset))
+        if (previous.song.peaks) candidates.add(this.peaksPath(episode.id, previous.song.peaks))
+      }
+      for (const card of previous?.cards ?? []) {
+        if (card.songRange && card.audio) candidates.add(this.audioPath(episode.id, card.audio))
+      }
+    } catch {
+      // Un episodio anterior ilegible no impide guardar el nuevo.
+    }
+    for (const path of candidates) {
+      if (!kept.has(path)) await rm(path, { force: true }).catch(() => {})
+    }
+    this.pending.delete(episode.id)
+  }
+
   async save(episode: Episode) {
     validate(episode)
     const directory = this.folder(episode.id)
+    if (episode.song) {
+      if (!(await stat(this.songPath(episode.id, episode.song.asset))).isFile()) throw new Error('Falta el archivo de la canción.')
+    }
     for (const card of episode.cards) {
       if (card.audio && !(await stat(this.audioPath(episode.id, card.audio))).isFile()) {
         throw new Error('Falta el archivo de audio de una cita.')
       }
+      await this.checkSongClip(episode, card)
       if (card.image && !(await stat(this.imagePath(episode.id, card.image))).isFile()) {
         throw new Error('Falta el archivo de imagen de una tarjeta.')
       }
@@ -228,6 +379,7 @@ export class EpisodeStore {
         throw new Error('Falta el archivo de video de una tarjeta.')
       }
     }
+    const previous = await this.previous(episode.id)
     await mkdir(directory, { recursive: true })
     const temporary = join(directory, `${randomUUID()}.tmp`)
     try {
@@ -242,5 +394,6 @@ export class EpisodeStore {
     } finally {
       await rm(temporary, { force: true }).catch(() => {})
     }
+    await this.collect(episode, previous)
   }
 }

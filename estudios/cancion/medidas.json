@@ -1,0 +1,278 @@
+{
+  "cancion": {
+    "archivo": "MP3 estéreo 44,1 kHz 192 kb/s generado con ffmpeg",
+    "duracion": "12:00",
+    "bytes": 17281611,
+    "generada_en_ms": 17857
+  },
+  "elegir_cancion_ms": 2643,
+  "forma_de_onda": {
+    "bytes": 36016
+  },
+  "decodificar_y_picos": {
+    "decodificar_ms_en_cache": 0,
+    "picos_ms": 124
+  },
+  "abrir_panel_ms": 52,
+  "encargo_7": {
+    "marcar_con_m": {
+      "avisos": [
+        "Tramo de Portada: 0:02,2 a 0:12,6.",
+        "Tramo de la cita 1 acortado a 11 s.",
+        "Tramo de la cita 2 acortado a 11 s.",
+        "Tramo de la cita 3 acortado a 11 s.",
+        "Tramo de la cita 4 acortado a 11 s.",
+        "Tramo de cita 5 · Aprendí a callar mirando a los…: 6:00,5 a 6:10,1.",
+        "Tramo de la cita 6 acortado a 11 s.",
+        "Tramo de la cita 7 acortado a 11 s."
+      ],
+      "duraciones": [
+        "10,4 s",
+        "11,0 s",
+        "11,0 s",
+        "11,0 s",
+        "11,0 s",
+        "9,6 s",
+        "11,0 s",
+        "11,0 s"
+      ]
+    },
+    "sin_segunda_m": {
+      "marcando_al_empezar": "Marcando: cita 6 · inicio en 7:49,8, M otra vez para el final",
+      "tramo": "469,8 a 480,8",
+      "aviso": "Tramo de la cita 6 acortado a 11 s.",
+      "sigue_sonando": true,
+      "marcando_despues": "Todas las tarjetas tienen tramo. Elige una en la lista para rehacerla."
+    },
+    "flechas_final": {
+      "antes": "360,5 a 370,1",
+      "despues": "360,5 a 371,5",
+      "aviso": "Tramo de la cita 5 acortado a 11 s."
+    },
+    "flechas_inicio": {
+      "despues": "358,5 a 369,5",
+      "aviso": "Tramo de la cita 5 acortado a 11 s."
+    },
+    "arrastre_final": {
+      "antes": "91,9 a 102,9",
+      "acortado_con_flechas": "91,9 a 99,9",
+      "despues_de_arrastrar_400_px": "91,9 a 102,9",
+      "inicio": 91.9,
+      "aviso": "Tramo de la cita 2 acortado a 11 s."
+    },
+    "escribir_final": {
+      "escrito": "622,8",
+      "tramo": "602,8 a 613,8",
+      "aviso": "Tramo de la cita 7 acortado a 11 s."
+    },
+    "duraciones": [
+      "10,4 s",
+      "10,7 s",
+      "11,0 s",
+      "9,7 s",
+      "11,0 s",
+      "11,0 s",
+      "11,0 s",
+      "11,0 s"
+    ],
+    "guardado": {
+      "tarjetas_con_tramo": 8,
+      "tramo_mas_largo_s": 11,
+      "wav_en_carpeta": 8
+    }
+  },
+  "tramos_marcados": [
+    "2,2 a 12,6",
+    "31,6 a 42,6",
+    "91,9 a 102,9",
+    "181,2 a 192,2",
+    "272,1 a 283,1",
+    "360,5 a 370,1",
+    "482,1 a 493,1",
+    "602,8 a 613,8"
+  ],
+  "arrastre": {
+    "final_antes": "192,2",
+    "final_despues": "190,7",
+    "ms_30_pasos": 1191,
+    "con_flechas": "190,9"
+  },
+  "reproduccion": {
+    "boton": "Pausar",
+    "tiempo_a_0_4_s": "3:01,6 / 12:00,0",
+    "tiempo_a_6_4_s": "3:07,6 / 12:00,0",
+    "cuadros": {
+      "cuadros": 395,
+      "mediana_ms": 16.7,
+      "p95_ms": 16.8,
+      "max_ms": 33.2,
+      "sobre_50ms": 0
+    }
+  },
+  "escuchar_todos": {
+    "suena": "Suena: Portada",
+    "panel_abierto_tras_esc": true,
+    "marcando": "Marcando: Portada"
+  },
+  "generar_8_wav_ms": 374,
+  "ficha_portada_tras_cerrar": "Tramo de la canción · 0:02,2 a 0:12,6",
+  "guardado": {
+    "wav_en_carpeta": 8,
+    "tarjetas_con_tramo": 8,
+    "portada": {
+      "start": 2.2,
+      "end": 12.6
+    },
+    "archivos_cancion": 2
+  },
+  "corregir": {
+    "wav_en_carpeta": 8,
+    "cita_1": {
+      "start": 31.9,
+      "end": 42.6
+    }
+  },
+  "encargo_6": {
+    "texto": [
+      {
+        "lineas": 1,
+        "cortada": false,
+        "title_completo": true
+      },
+      {
+        "lineas": 1,
+        "cortada": false,
+        "title_completo": true
+      },
+      {
+        "lineas": 1,
+        "cortada": false,
+        "title_completo": true
+      },
+      {
+        "lineas": 1,
+        "cortada": false,
+        "title_completo": true
+      },
+      {
+        "lineas": 3,
+        "cortada": true,
+        "title_completo": true
+      },
+      {
+        "lineas": 1,
+        "cortada": false,
+        "title_completo": true
+      },
+      {
+        "lineas": 1,
+        "cortada": false,
+        "title_completo": true
+      },
+      {
+        "lineas": 1,
+        "cortada": false,
+        "title_completo": true
+      }
+    ],
+    "franja": [
+      {
+        "onda_y": 206,
+        "franja_lineas": 3,
+        "franja_cortada": false
+      },
+      {
+        "onda_y": 206,
+        "franja_lineas": 3,
+        "franja_cortada": true
+      },
+      {
+        "onda_y": 206,
+        "franja_lineas": 3,
+        "franja_cortada": false
+      },
+      {
+        "onda_y": 206,
+        "franja_lineas": 3,
+        "franja_cortada": false
+      }
+    ],
+    "onda_no_salta": true,
+    "lista_con_desplazamiento": true,
+    "controles_visibles": true,
+    "arrastre_onda_grande": {
+      "vista_antes": 171.05,
+      "vista_despues": 176.29,
+      "esperado": 176.29
+    },
+    "clic_de_3px": {
+      "tiempo_antes": "3:01,2 / 12:00,0",
+      "tiempo_despues": "3:17,2 / 12:00,0",
+      "vista": 176.29
+    },
+    "tope_izquierdo": 0,
+    "arrastre_onda_chica": {
+      "vista_antes": 0,
+      "vista_despues": 167.64,
+      "esperado": 167.64
+    },
+    "tope_derecho": {
+      "inicio": 690,
+      "ancho": 30,
+      "final": 720
+    },
+    "seguimiento": {
+      "tras_arrastre": 108.09,
+      "un_segundo_y_medio_despues": 108.09,
+      "tras_espacio": 91.66,
+      "suena_en": 94.4,
+      "vuelve_a_seguir": true
+    },
+    "volumen": {
+      "valor": "+4 dB",
+      "aviso": true,
+      "regenerar_8_wav_ms": 458,
+      "avance": [
+        "Ajustando volumen: 1 de 8",
+        "Ajustando volumen: 3 de 8",
+        "Ajustando volumen: 4 de 8",
+        "Ajustando volumen: 5 de 8",
+        "Ajustando volumen: 6 de 8",
+        "Ajustando volumen: 7 de 8",
+        "Ajustando volumen: 8 de 8"
+      ],
+      "m_bloqueada": true,
+      "wav_nuevos": 8,
+      "mensaje": "Los tramos ya suenan con el volumen de la canción en +4 dB.",
+      "picos_ganancia": "+4 dB"
+    },
+    "nivelar": {
+      "valor": "+2 dB",
+      "aviso": false
+    },
+    "guardado": {
+      "volumen": 2,
+      "wav_en_carpeta": 8,
+      "tarjetas_con_tramo": 8
+    }
+  },
+  "reabrir": {
+    "onda_dibujada_ms": 29,
+    "aun_decodificando_al_dibujar": true,
+    "lista_para_sonar_ms": 3233
+  },
+  "ficha_portada": {
+    "ajustar": true,
+    "recortar": false,
+    "grabar": false,
+    "audio": "Tramo de la canción · 0:02,2 a 0:12,6"
+  },
+  "obs_recargada": {
+    "portada": true,
+    "reproductor": true,
+    "animaciones_corriendo": 0,
+    "audio_sonando": false
+  },
+  "obs_estado_audio": "Listo para reproducir.",
+  "obs_tras_reproducir": "Reproduciendo el extracto."
+}

@@ -597,8 +597,10 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
         { opacity: [0, 1], transform: ['translateY(.3em)', 'none'], filter: ['blur(10px)', 'blur(0)'] },
         { ...timing, duration: 1300, delay: 900 + index * 110 }))
       const after = 900 + words.length * 110 + 300
-      node.querySelector('.card-detail')?.animate({ opacity: [0, 1], letterSpacing: ['.12em', '0em'] }, { ...timing, duration: 1500, delay: after })
-      node.querySelector('.card-audio')?.animate(appear, { ...timing, duration: 700, delay: after + 600 })
+      const subtitle = node.querySelector('.card-detail')
+      subtitle?.animate({ opacity: [0, 1], letterSpacing: ['.12em', '0em'] }, { ...timing, duration: 1500, delay: after })
+      // El reproductor del tramo de la portada entra cuando el subtítulo ya terminó de abrirse (encargo 5).
+      node.querySelector('.card-audio')?.animate(appear, { ...timing, duration: 700, delay: after + (subtitle ? 1300 : 300) })
     }
     if (revelado) { // la copia entra sobreexpuesta y se revela; el video, solo en su cuadro quieto
       const timing = { easing: settle, fill: 'both' } as const
