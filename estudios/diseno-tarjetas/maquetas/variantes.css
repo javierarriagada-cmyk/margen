@@ -1,0 +1,173 @@
+/*
+  Variantes propuestas de tarjeta de cita y marcos de pantalla completa.
+  Todas las medidas están en unidades de contenedor del cuadro (1cqw = 19,2 px a 1920×1080),
+  igual que ui/card.css, para que escalen con el lienzo de OBS.
+
+  Transparencia independiente: cada variante lee dos variables y nunca mezcla una con la otra.
+    --fondo-alpha  opacidad del fondo (panel, papel, halo o banda);
+    --letra-alpha  opacidad de la letra.
+  La tarjeta en sí nunca lleva `opacity`, porque eso bajaría las dos a la vez.
+*/
+@font-face { font-family: Lora; src: url(fonts/lora-latin-400-normal.woff2) format('woff2'); font-weight: 400; }
+@font-face { font-family: Lora; src: url(fonts/lora-latin-400-italic.woff2) format('woff2'); font-weight: 400; font-style: italic; }
+@font-face { font-family: Lora; src: url(fonts/lora-latin-500-italic.woff2) format('woff2'); font-weight: 500; font-style: italic; }
+@font-face { font-family: 'Cormorant Garamond'; src: url(fonts/cormorant-garamond-latin-500-normal.woff2) format('woff2'); font-weight: 500; }
+@font-face { font-family: 'Cormorant Garamond'; src: url(fonts/cormorant-garamond-latin-500-italic.woff2) format('woff2'); font-weight: 500; font-style: italic; }
+@font-face { font-family: 'Cormorant Garamond'; src: url(fonts/cormorant-garamond-latin-600-italic.woff2) format('woff2'); font-weight: 600; font-style: italic; }
+@font-face { font-family: Inter; src: url(fonts/inter-latin-400-normal.woff2) format('woff2'); font-weight: 400; }
+@font-face { font-family: Inter; src: url(fonts/inter-latin-500-normal.woff2) format('woff2'); font-weight: 500; }
+@font-face { font-family: Inter; src: url(fonts/inter-latin-600-normal.woff2) format('woff2'); font-weight: 600; }
+
+:root {
+  --grafito: 32 33 32;      /* #202120 */
+  --marfil: 243 233 216;    /* #F3E9D8 */
+  --ocre: 197 166 121;      /* #C5A679 */
+  --ocre-claro: 227 201 158;/* #E3C99E, ocre aclarado para texto chico sin panel */
+  --tinta: 32 28 24;        /* #201C18, tinta sobre papel */
+  --ocre-tinta: 122 90 48;  /* #7A5A30, ocre oscurecido para leerse sobre papel */
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+#camara { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+.cuadro { position: absolute; inset: 0; container-type: size; z-index: 0; isolation: isolate; }
+#reloj { position: absolute; right: 18px; bottom: 14px; z-index: 9; font: 600 22px/1 Inter, sans-serif;
+  color: #fff; background: rgb(0 0 0 / .55); padding: 6px 10px; border-radius: 4px; }
+#reloj:empty { display: none; }
+
+/* ---------- piezas comunes ---------- */
+.t { position: absolute; --u: 1cqw; }
+.t-texto { margin: 0; }
+.t-verso { display: block; padding-inline-start: .9em; text-indent: -.9em; } /* sangría francesa: el verso que no cabe sigue corrido hacia adentro */
+.t-autor { display: block; font: 500 calc(.78 * var(--u)) / 1.3 Inter, sans-serif; letter-spacing: .14em; text-transform: uppercase; }
+.t-palabra { display: inline-block; text-indent: 0; }
+
+/* ---------- 1. Grafito: la tarjeta actual, afinada ---------- */
+.v-grafito {
+  left: 4cqw; top: 50%; translate: 0 -50%; width: 34cqw;
+  padding: calc(2.3 * var(--u)) calc(2.6 * var(--u)) calc(2.4 * var(--u)) calc(2.9 * var(--u));
+  background: rgb(var(--grafito) / var(--fondo-alpha, .72));
+  box-shadow: 0 .4cqw 2cqw rgb(0 0 0 / calc(var(--fondo-alpha, .72) * .25));
+}
+.v-grafito::before { /* filete ocre a la izquierda, 0,21cqw = 4 px */
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: .21cqw; background: rgb(var(--ocre)); transform-origin: top;
+}
+.v-grafito .t-texto { font: italic 400 calc(2.05 * var(--u)) / 1.42 Lora, serif; color: rgb(var(--marfil) / var(--letra-alpha, 1)); }
+.v-grafito .t-autor { margin-top: calc(1.35 * var(--u)); color: rgb(var(--ocre) / var(--letra-alpha, 1)); }
+.v-grafito .t-autor::before { content: ''; display: inline-block; width: calc(2.2 * var(--u)); height: 1px; margin-right: .8em; vertical-align: middle; background: currentColor; }
+/* Cuando el fondo baja de ~40 %, se enciende el halo de la letra (lo pone variantes.js con .con-halo). */
+/* Sin fondo, la letra se separa de la cámara con tres sombras: borde corto y denso, halo medio y halo amplio. */
+.cuadro.con-halo .t .t-texto, .cuadro.con-halo .t .t-autor { text-shadow: 0 .03em .08em rgb(0 0 0 / .8), 0 0 .25em rgb(0 0 0 / .6), 0 0 .7em rgb(0 0 0 / .45); }
+/* Letra de tinta para cámaras claras: texto oscuro con halo marfil. Margen no sabe cuán clara es la cámara,
+   así que sería un ajuste del episodio («cámara clara»), no automático. */
+.cuadro.letra-tinta .t .t-texto { color: rgb(var(--tinta) / var(--letra-alpha, 1)); text-shadow: 0 0 .2em rgb(243 233 216 / .85), 0 0 .7em rgb(243 233 216 / .6); }
+.cuadro.letra-tinta .t .t-autor { color: rgb(var(--ocre-tinta) / var(--letra-alpha, 1)); text-shadow: 0 0 .4em rgb(243 233 216 / .9); }
+
+/* ---------- 2. Verso: sin panel, letra grande con halo ---------- */
+.v-verso { left: 5cqw; top: 50%; translate: 0 -50%; width: 37cqw; }
+.v-verso .t-halo { /* mancha difusa detrás: el único "fondo"; con --fondo-alpha 0 desaparece */
+  position: absolute; inset: -5cqw -7cqw -5cqw -6cqw; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse farthest-side, rgb(14 13 12 / var(--fondo-alpha, .5)) 0%, rgb(14 13 12 / calc(var(--fondo-alpha, .5) * .85)) 30%, rgb(14 13 12 / calc(var(--fondo-alpha, .5) * .55)) 55%, rgb(14 13 12 / calc(var(--fondo-alpha, .5) * .22)) 78%, rgb(14 13 12 / calc(var(--fondo-alpha, .5) * .06)) 92%, transparent 100%);
+  /* Sin filter: blur(): en las pruebas, un desenfoque sobre una capa grande hacía desaparecer la tarjeta entera al capturar. */
+}
+.v-verso .t-regla { display: block; width: calc(4 * var(--u)); height: .16cqw; margin-bottom: calc(1.4 * var(--u)); background: rgb(var(--ocre)); transform-origin: left; }
+.v-verso .t-texto {
+  font: italic 500 calc(3.4 * var(--u)) / 1.1 'Cormorant Garamond', serif; color: rgb(var(--marfil) / var(--letra-alpha, 1));
+  text-wrap: balance;
+  /* Halo de dos capas: una sombra amplia y blanda separa la letra de un fondo claro; una corta y densa le da borde. */
+  text-shadow: 0 0 .5em rgb(0 0 0 / .55), 0 0 .16em rgb(0 0 0 / .5), 0 .03em .08em rgb(0 0 0 / .7);
+}
+.v-verso .t-autor { margin-top: calc(1.4 * var(--u)); color: rgb(var(--ocre-claro) / var(--letra-alpha, 1)); text-shadow: 0 0 .5em rgb(0 0 0 / .7), 0 1px 2px rgb(0 0 0 / .7); }
+
+/* ---------- 3. Página: papel marfil, tinta oscura ---------- */
+.v-pagina {
+  left: 4cqw; top: 50%; translate: 0 -50%; width: 33cqw;
+  padding: calc(2.4 * var(--u)) calc(2.6 * var(--u)) calc(2.3 * var(--u));
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .17 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"),
+    rgb(var(--marfil) / var(--fondo-alpha, .93));
+  border-radius: 2px;
+  box-shadow: 0 .5cqw 2.4cqw rgb(0 0 0 / calc(var(--fondo-alpha, .93) * .3));
+}
+.v-pagina .t-texto { font: 400 calc(1.72 * var(--u)) / 1.56 Lora, serif; color: rgb(var(--tinta) / var(--letra-alpha, 1)); }
+.v-pagina .t-autor { margin-top: calc(1.3 * var(--u)); padding-top: calc(1 * var(--u)); border-top: 1px solid rgb(var(--ocre-tinta) / .45); color: rgb(var(--ocre-tinta) / var(--letra-alpha, 1)); }
+
+/* ---------- 4. Epígrafe: abajo a la izquierda, antetítulo primero ---------- */
+.v-epigrafe { left: 4cqw; bottom: 9cqh; width: 40cqw; }
+.v-epigrafe .t-velo { /* velo desde la esquina inferior izquierda */
+  position: fixed; left: 0; bottom: 0; width: 64cqw; height: 72cqh; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 100% 100% at 0% 100%, rgb(14 13 12 / var(--fondo-alpha, .74)) 0%, rgb(14 13 12 / calc(var(--fondo-alpha, .74) * .85)) 55%, rgb(14 13 12 / calc(var(--fondo-alpha, .74) * .35)) 80%, transparent 100%);
+}
+.v-epigrafe .t-autor { margin-bottom: calc(1.1 * var(--u)); color: rgb(var(--ocre-claro) / var(--letra-alpha, 1)); }
+.v-epigrafe .t-autor::after { content: ''; display: block; width: calc(3.2 * var(--u)); height: .14cqw; margin-top: calc(.9 * var(--u)); background: rgb(var(--ocre)); transform-origin: left; }
+.v-epigrafe .t-texto { font: italic 400 calc(1.95 * var(--u)) / 1.38 Lora, serif; color: rgb(var(--marfil) / var(--letra-alpha, 1));
+  text-shadow: 0 0 .45em rgb(0 0 0 / .5), 0 .03em .08em rgb(0 0 0 / .65); }
+
+/* ---------- 5. Cierre: columna de alto completo ---------- */
+.v-cierre { left: 0; top: 0; bottom: 0; width: 46cqw; display: flex; flex-direction: column; justify-content: center;
+  padding: 0 calc(10 * var(--u)) 0 5cqw; }
+.v-cierre .t-banda { position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgb(18 18 17 / var(--fondo-alpha, .8)) 0%, rgb(18 18 17 / var(--fondo-alpha, .8)) 58%, transparent 100%); }
+.v-cierre .t-regla { display: block; width: .16cqw; height: calc(5 * var(--u)); margin-bottom: calc(1.6 * var(--u)); background: rgb(var(--ocre)); transform-origin: top; }
+.v-cierre .t-texto { font: italic 600 calc(4 * var(--u)) / 1.06 'Cormorant Garamond', serif; color: rgb(var(--marfil) / var(--letra-alpha, 1)); text-wrap: balance; }
+.v-cierre.es-larga .t-texto { font-size: calc(2.7 * var(--u)); line-height: 1.16; }
+.v-cierre .t-autor { margin-top: calc(1.6 * var(--u)); color: rgb(var(--ocre) / var(--letra-alpha, 1)); }
+
+/* ---------- resaltado propuesto: marcatexto que barre ---------- */
+.t-marca { background: linear-gradient(rgb(var(--ocre) / .34), rgb(var(--ocre) / .34)) no-repeat 0 88% / 0% .34em; box-decoration-break: clone; }
+.v-pagina .t-marca { background-image: linear-gradient(rgb(197 140 70 / .38), rgb(197 140 70 / .38)); }
+
+/* ---------- marcos de pantalla completa ---------- */
+.m { position: absolute; inset: 0; pointer-events: none; }
+/* A. Viñeta con marcas de corte */
+.m-vineta { background: radial-gradient(ellipse 78% 82% at 55% 48%, transparent 58%, rgb(0 0 0 / var(--marco-alpha, .42)) 100%); }
+.m-vineta .m-izq { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(0 0 0 / .18), transparent 45%); opacity: 0; }
+.m-vineta.con-cita .m-izq { opacity: 1; }
+.m-vineta .m-filete { position: absolute; inset: 2.2cqw; border: 1px solid rgb(var(--marfil) / .16); }
+.m-vineta .m-esq { position: absolute; width: 1.2cqw; height: 1.2cqw; border-color: rgb(var(--ocre) / .85); border-style: solid; border-width: 0; }
+.m-vineta .m-esq.a { left: 2.2cqw; top: 2.2cqw; border-left-width: .12cqw; border-top-width: .12cqw; }
+.m-vineta .m-esq.b { right: 2.2cqw; top: 2.2cqw; border-right-width: .12cqw; border-top-width: .12cqw; }
+.m-vineta .m-esq.c { left: 2.2cqw; bottom: 2.2cqw; border-left-width: .12cqw; border-bottom-width: .12cqw; }
+.m-vineta .m-esq.d { right: 2.2cqw; bottom: 2.2cqw; border-right-width: .12cqw; border-bottom-width: .12cqw; }
+/* B. Franja inferior con episodio y segmento */
+.m-franja .m-banda { position: absolute; left: 0; right: 0; bottom: 0; height: 9cqh;
+  background: linear-gradient(to top, rgb(18 18 17 / var(--marco-alpha, .7)), transparent); }
+.m-franja .m-ep, .m-franja .m-seg { position: absolute; bottom: 2.6cqh; }
+.m-franja .m-ep { left: 4cqw; font: 600 .74cqw / 1 Inter, sans-serif; letter-spacing: .2em; text-transform: uppercase; color: rgb(var(--marfil) / .92); }
+.m-franja .m-ep::before { content: ''; position: absolute; left: 0; bottom: 1.5cqw; width: 2.6cqw; height: .12cqw; background: rgb(var(--ocre)); }
+.m-franja .m-seg { right: 4cqw; font: italic 400 .98cqw / 1 Lora, serif; color: rgb(var(--ocre-claro) / .95); }
+/* C. Margen de papel a la izquierda, con cornisa vertical y folio */
+.m-margen .m-tira { position: absolute; left: 0; top: 0; bottom: 0; width: 2.6cqw;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='9'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .24 0 0 0 0 .16 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E"),
+    rgb(var(--marfil) / var(--marco-alpha, .9));
+  box-shadow: .2cqw 0 1cqw rgb(0 0 0 / .25); }
+.m-margen .m-cornisa { position: absolute; left: 1.3cqw; top: 50%; translate: -50% -50%; rotate: -90deg; white-space: nowrap;
+  font: 600 .62cqw / 1 Inter, sans-serif; letter-spacing: .26em; text-transform: uppercase; color: rgb(var(--tinta) / .7); }
+.m-margen .m-folio { position: absolute; left: 0; width: 2.6cqw; bottom: 3cqh; text-align: center; font: italic 400 .95cqw / 1 Lora, serif; color: rgb(var(--ocre-tinta)); }
+.m-margen ~ .t:not(.v-cierre) { margin-left: 1.4cqw; } /* la tarjeta se arrima al margen sin tocarlo */
+.m-margen ~ .v-cierre { padding-left: 6.4cqw; }
+
+/* ---------- portada, imagen y despedida propuestas ---------- */
+.p-portada { position: absolute; left: 5cqw; top: 11cqh; width: 52cqw; }
+.p-portada .t-velo { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 70% 80% at 0% 0%, rgb(14 13 12 / .66), rgb(14 13 12 / .3) 55%, transparent 80%); }
+.p-portada .p-sobre { font: 600 .78cqw / 1 Inter, sans-serif; letter-spacing: .3em; text-transform: uppercase; color: rgb(var(--ocre-claro)); }
+.p-portada .t-regla { display: block; width: 5.4cqw; height: .18cqw; margin: 1.5cqw 0 1.6cqw; background: rgb(var(--ocre)); transform-origin: left; }
+.p-portada .p-titulo { margin: 0; font: italic 600 6.1cqw / .98 'Cormorant Garamond', serif; color: rgb(var(--marfil)); text-wrap: balance;
+  text-shadow: 0 0 .25em rgb(0 0 0 / .35); }
+.p-portada .p-sub { margin-top: 1.8cqw; font: italic 400 1.9cqw / 1.25 Lora, serif; color: rgb(var(--ocre-claro)); text-shadow: 0 0 .4em rgb(0 0 0 / .5); }
+
+.p-imagen { position: absolute; left: 4cqw; top: 50%; translate: 0 -50%; width: 38cqw; padding: .8cqw .8cqw 1.1cqw;
+  background: rgb(var(--marfil) / var(--fondo-alpha, .95)); box-shadow: 0 .6cqw 2.6cqw rgb(0 0 0 / .35); }
+.p-imagen .p-foto { overflow: hidden; aspect-ratio: 16 / 10; }
+.p-imagen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.p-imagen .p-pie { display: flex; justify-content: space-between; gap: 1cqw; margin-top: .9cqw;
+  font: 500 .74cqw / 1.2 Inter, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: rgb(var(--ocre-tinta)); }
+.p-imagen .p-pie em { font: italic 400 .98cqw / 1.2 Lora, serif; letter-spacing: 0; text-transform: none; color: rgb(var(--tinta)); }
+
+.p-despedida { position: absolute; left: 5cqw; bottom: 14cqh; width: 40cqw; }
+.p-despedida .t-velo { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 80% 90% at 0% 100%, rgb(14 13 12 / .6), transparent 70%); }
+.p-despedida .t-regla { display: block; width: 3.4cqw; height: .16cqw; margin-bottom: 1.4cqw; background: rgb(var(--ocre)); transform-origin: left; }
+.p-despedida .p-gracias { margin: 0; font: italic 500 3.6cqw / 1.05 'Cormorant Garamond', serif; color: rgb(var(--marfil)); text-shadow: 0 0 .3em rgb(0 0 0 / .45); }
+.p-despedida .p-firma { margin-top: 1.2cqw; font: 600 .78cqw / 1 Inter, sans-serif; letter-spacing: .26em; text-transform: uppercase; color: rgb(var(--ocre-claro)); }

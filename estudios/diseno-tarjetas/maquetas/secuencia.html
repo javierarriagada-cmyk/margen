@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- Secuencia que propone la alternancia automática para las 7 citas de test/fixtures/guion-clipboard.html.
+     Usa el mismo lector de Pegar guion (dist/script-html.js y dist/script-import.js): hace falta npm run build. -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Alternancia sobre el guion de prueba</title>
+<style>
+  @font-face { font-family: Inter; src: url(fonts/inter-latin-400-normal.woff2); font-weight: 400; }
+  @font-face { font-family: Inter; src: url(fonts/inter-latin-600-normal.woff2); font-weight: 600; }
+  @font-face { font-family: Lora; src: url(fonts/lora-latin-400-italic.woff2); font-style: italic; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #1b1b1a; color: #F3E9D8; font: 400 15px/1.35 Inter, sans-serif; }
+  h1 { margin: 34px 48px 6px; font: 600 15px/1 Inter, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #C5A679; }
+  p.sub { margin: 0 48px 22px; color: #bdb3a3; }
+  .grilla { display: grid; grid-template-columns: repeat(4, 432px); gap: 22px 24px; margin: 0 48px; }
+  figure { margin: 0; }
+  .mini { width: 432px; height: 243px; overflow: hidden; position: relative; border-radius: 3px; background: #000; }
+  .mini iframe { width: 1920px; height: 1080px; border: 0; transform: scale(.225); transform-origin: 0 0; position: absolute; }
+  figcaption { margin-top: 7px; }
+  figcaption b { font-weight: 600; color: #F3E9D8; }
+  figcaption span { display: block; color: #a99f8f; font-size: 13px; }
+  figcaption i { display: block; font: italic 14px/1.3 Lora, serif; color: #d9cdb9; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .reglas { grid-column: 4; font-size: 13px; color: #bdb3a3; }
+  .reglas ol { margin: 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<h1>Alternancia automática · guion de prueba</h1>
+<p class="sub" id="sub"></p>
+<div class="grilla" id="grilla"></div>
+<script type="module">
+import { scriptFragments } from '/dist/script-html.js'
+import { buildScript } from '/dist/script-import.js'
+import { asignarVariantes, versos, REGLAS } from './alternancia.js'
+
+const nombres = { grafito: 'Grafito', verso: 'Verso', pagina: 'Página', epigrafe: 'Epígrafe', cierre: 'Cierre' }
+const html = await (await fetch('/test/fixtures/guion-clipboard.html')).text()
+const guion = buildScript(scriptFragments(html, new DOMParser()))
+const plan = asignarVariantes(guion.citas)
+window.resultado = guion.citas.map((c, i) => ({ texto: c.texto, repetida: c.repetida, versos: versos(c.texto), ...plan[i] }))
+document.getElementById('sub').textContent =
+  `«${guion.titulo}» · ${guion.citas.length} citas · ` + plan.map(p => nombres[p.variante]).join(' → ')
+
+const grilla = document.getElementById('grilla')
+const cargas = guion.citas.map((c, i) => {
+  const f = document.createElement('figure')
+  const mini = document.createElement('div'); mini.className = 'mini'
+  const fr = document.createElement('iframe')
+  // Fondos alternados para ver cada variante sobre cámara clara y oscura.
+  fr.src = `variantes.html?v=${plan[i].variante}&fondo=${i % 2 ? 'clara' : 'oscura'}&texto=${encodeURIComponent(c.texto)}`
+  mini.append(fr); f.append(mini)
+  const cap = document.createElement('figcaption')
+  cap.innerHTML = `<b>${i + 1}. ${nombres[plan[i].variante]}</b><span></span><i></i>`
+  cap.querySelector('span').textContent = plan[i].motivo
+  cap.querySelector('i').textContent = c.texto.replace(/\n/g, ' / ')
+  f.append(cap); grilla.append(f)
+  return new Promise(r => { fr.onload = () => { const t = setInterval(() => { if (fr.contentWindow.listo) { clearInterval(t); r() } }, 30) } })
+})
+const reglas = document.createElement('div'); reglas.className = 'reglas'
+reglas.innerHTML = '<b>Regla</b><ol></ol>'
+for (const r of REGLAS) { const li = document.createElement('li'); li.textContent = r; reglas.querySelector('ol').append(li) }
+grilla.append(reglas)
+await Promise.all(cargas)
+await document.fonts.ready
+window.listo = true
+</script>
+</body>
+</html>
