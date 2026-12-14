@@ -3,17 +3,17 @@
     "archivo": "MP3 estéreo 44,1 kHz 192 kb/s generado con ffmpeg",
     "duracion": "12:00",
     "bytes": 17281611,
-    "generada_en_ms": 16274
+    "generada_en_ms": 22144
   },
-  "elegir_cancion_ms": 2957,
+  "elegir_cancion_ms": 2537,
   "forma_de_onda": {
     "bytes": 36016
   },
   "decodificar_y_picos": {
     "decodificar_ms_en_cache": 0,
-    "picos_ms": 139
+    "picos_ms": 70
   },
-  "abrir_panel_ms": 54,
+  "abrir_panel_ms": 40,
   "tramos_marcados": [
     "2,2 a 14,7",
     "31,6 a 55,3",
@@ -27,7 +27,7 @@
   "arrastre": {
     "final_antes": "202,8",
     "final_despues": "200,7",
-    "ms_30_pasos": 1120,
+    "ms_30_pasos": 1022,
     "con_flechas": "200,9"
   },
   "reproduccion": {
@@ -35,11 +35,11 @@
     "tiempo_a_0_4_s": "3:01,5 / 12:00,0",
     "tiempo_a_6_4_s": "3:07,5 / 12:00,0",
     "cuadros": {
-      "cuadros": 394,
+      "cuadros": 393,
       "mediana_ms": 16.7,
-      "p95_ms": 16.8,
-      "max_ms": 33.3,
-      "sobre_50ms": 0
+      "p95_ms": 17,
+      "max_ms": 66.7,
+      "sobre_50ms": 1
     }
   },
   "escuchar_todos": {
@@ -47,7 +47,7 @@
     "panel_abierto_tras_esc": true,
     "marcando": "Marcando: Portada"
   },
-  "generar_8_wav_ms": 547,
+  "generar_8_wav_ms": 443,
   "ficha_portada_tras_cerrar": "Tramo de la canción · 0:02,2 a 0:14,7",
   "guardado": {
     "wav_en_carpeta": 8,
@@ -66,9 +66,9 @@
     }
   },
   "reabrir": {
-    "onda_dibujada_ms": 30,
+    "onda_dibujada_ms": 44,
     "aun_decodificando_al_dibujar": true,
-    "lista_para_sonar_ms": 2572
+    "lista_para_sonar_ms": 2165
   },
   "ficha_portada": {
     "ajustar": true,

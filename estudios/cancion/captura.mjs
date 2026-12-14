@@ -37,19 +37,20 @@ log('canción generada', measures.cancion)
 const data = path.join(temporary, 'datos')
 app.setPath('userData', data)
 const episodeId = randomUUID()
+// Textos inventados: el repositorio es público y no lleva letras de canciones reales.
 const quotes = [
-  'Yo no canto por cantar ni por tener buena voz',
-  'Canto porque la guitarra tiene sentido y razón',
-  'Tiene corazón de tierra y alas de palomita',
-  'Es como el agua bendita que santigua los dolores',
-  'Mi canto no es de los que buscan ser recordados',
-  'Que el canto tiene sentido cuando palpita en las venas',
-  'Del que morirá cantando las verdades verdaderas',
+  'Primer tramo de prueba para medir el panel',
+  'Segundo tramo de prueba con algo más de texto',
+  'Tercer tramo de prueba en la mitad de la canción',
+  'Cuarto tramo de prueba después de una pausa',
+  'Quinto tramo de prueba con su propio final',
+  'Sexto tramo de prueba hacia el cierre',
+  'Séptimo tramo de prueba, el último',
 ]
 const episode = {
   version: 1, id: episodeId, appearance: { size: 36, opacity: 78 }, cards: [
     { id: randomUUID(), kind: 'cover', title: 'Reyes que no quieren reyes', text: 'Una milonga de José Larralde', entranceEffect: 'apertura' },
-    ...quotes.map((text) => ({ id: randomUUID(), kind: 'quote', title: 'José Larralde', text })),
+    ...quotes.map((text) => ({ id: randomUUID(), kind: 'quote', title: 'Autor de prueba', text })),
     { id: randomUUID(), kind: 'farewell', title: 'Gracias por acompañarme', text: '' },
   ],
 }
