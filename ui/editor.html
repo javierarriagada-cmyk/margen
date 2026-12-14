@@ -20,7 +20,7 @@
   </header>
   <main class="workspace">
     <aside id="library" class="library" aria-label="Episodio y tarjetas">
-      <div class="library-heading"><label for="episodes">Episodios</label><button id="new" class="button small" type="button">+ Nuevo</button></div>
+      <div class="library-heading"><label for="episodes">Episodios</label><div class="library-actions"><button id="paste-script" class="button small" type="button">Pegar guion</button><button id="new" class="button small" type="button">+ Nuevo</button></div></div>
       <select id="episodes"><option value="">Episodio nuevo</option></select>
       <button id="delete-episode" class="button small danger delete-episode" type="button" disabled>Eliminar episodio</button>
       <div class="divider"></div>
@@ -174,6 +174,18 @@
       </div>
     </aside>
   </main>
+  <dialog id="script-review" aria-labelledby="script-review-heading">
+    <form method="dialog" class="script-review">
+      <h2 id="script-review-heading">Revisar guion</h2>
+      <div class="field"><span class="section-label">Portada</span><p id="script-title" class="script-title"></p></div>
+      <div class="field"><span class="section-label" id="script-count"></span><ol id="script-quotes" class="script-quotes" aria-labelledby="script-count"></ol></div>
+      <div id="script-notes-field" class="field" hidden><span class="section-label">Avisos</span><ul id="script-notes" class="script-notes"></ul></div>
+      <div class="action-row script-actions">
+        <button value="cancel" class="button" type="submit">Cancelar</button>
+        <button id="script-create" value="create" class="button primary" type="submit">Crear episodio</button>
+      </div>
+    </form>
+  </dialog>
   <footer id="notice" class="notice" role="status" aria-live="polite"></footer>
   <script type="module" src="../editor.js"></script>
 </body>

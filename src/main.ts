@@ -11,7 +11,7 @@ import { localAddresses, RemoteControl } from './remote.js'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
 const editorUrl = 'margen://editor/ui/editor.html'
-const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model)\.js)$/
+const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model|script-html|script-import)\.js)$/
 const shortcuts: [string, string, Action][] = [
   ['Left', '←', 'previous'],
   ['Right', '→', 'next'],
@@ -143,6 +143,14 @@ async function start() {
   handle('episodes:read-audio', (id: string, asset: AudioAsset) => store.readAudio(id, asset))
   handle('episodes:save-clip', (id: string, bytes: ArrayBuffer) => store.saveClip(id, bytes))
   handle('editor:paste', () => editor.webContents.paste())
+  // Solo devuelve el HTML del portapapeles: el editor no necesita leer otros formatos ni escribir en él.
+  // Electron 45 ya no trae clipboard.readHTML(); su reemplazo es leer el tipo text/html de read().
+  handle('editor:read-script', async () => {
+    for (const item of await clipboard.read()) {
+      if (item.types.includes('text/html')) return (await item.getType('text/html')).text()
+    }
+    return ''
+  })
   handle('episodes:import', async (id: string) => {
     const selected = await dialog.showOpenDialog(editor, {
       title: 'Importar audio para la cita', properties: ['openFile'],

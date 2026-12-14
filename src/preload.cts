@@ -13,6 +13,7 @@ const api: MargenApi = {
   readAudio: (id, asset) => ipcRenderer.invoke('episodes:read-audio', id, asset),
   saveClip: (id, bytes) => ipcRenderer.invoke('episodes:save-clip', id, bytes),
   paste: () => ipcRenderer.invoke('editor:paste'),
+  readScript: () => ipcRenderer.invoke('editor:read-script'),
   start: (episode) => ipcRenderer.invoke('session:start', episode),
   stop: () => ipcRenderer.invoke('session:stop'),
   act: (action) => ipcRenderer.invoke('session:act', action),

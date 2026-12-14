@@ -113,3 +113,24 @@ input[type=range] { width: 100%; accent-color: var(--ochre); margin: 4px 0; }
   .appearance { margin-top: 17px; padding-top: 12px; }
   .slider-label { margin-top: 6px; }
 }
+.library-heading { flex-wrap: wrap; }
+.library-actions { display: flex; gap: 5px; }
+#script-review { width: min(680px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid #49483f; border-radius: 6px; background: var(--surface); color: var(--ivory); }
+#script-review::backdrop { background: rgb(12 12 11 / .72); }
+.script-review { display: flex; flex-direction: column; max-height: calc(100vh - 50px); padding: 22px 24px; box-sizing: border-box; }
+.script-review h2 { font: 400 26px/1.2 Lora, Georgia, serif; }
+.script-title { font: 400 18px/1.3 Lora, Georgia, serif; }
+/* Solo la lista de citas cede altura; la portada, los avisos y los botones quedan siempre visibles. */
+.script-review .field { flex: none; }
+.script-review .field:has(.script-quotes) { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+/* Un guion trae unas 85 citas: la lista se desplaza con la rueda y los botones quedan a la vista. */
+.script-quotes { min-height: 120px; overflow-y: auto; margin: 0; padding: 4px 6px 4px 30px; border: 1px solid var(--line); border-radius: 5px; }
+.script-quotes:focus-visible { outline: 2px solid var(--ochre); outline-offset: 2px; }
+.script-quotes li { padding: 7px 0; border-bottom: 1px solid #2c2d29; }
+.script-quotes li:last-child { border-bottom: 0; }
+.script-quotes label { display: flex; align-items: start; gap: 9px; cursor: pointer; }
+.script-quotes input { margin-top: 4px; accent-color: var(--ochre); }
+.script-quotes span { white-space: pre-line; font: 400 14px/1.45 Lora, Georgia, serif; }
+.script-quotes .repeated { margin-left: 6px; padding: 1px 6px; border: 1px solid #625542; border-radius: 4px; color: var(--ochre); font: 600 10px/1.6 Inter, sans-serif; white-space: nowrap; }
+.script-notes { max-height: 110px; overflow-y: auto; margin: 0; padding-left: 18px; color: #e3bba0; font-size: 12px; }
+.script-actions { justify-content: flex-end; margin-top: 18px; }

@@ -69,6 +69,7 @@ export interface MargenApi {
   readAudio(id: string, asset: AudioAsset): Promise<Uint8Array>
   saveClip(id: string, bytes: ArrayBuffer): Promise<AudioAsset>
   paste(): Promise<void>
+  readScript(): Promise<string>
   start(episode: Episode): Promise<void>
   stop(): Promise<void>
   act(action: Action): Promise<void>
