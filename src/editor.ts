@@ -201,6 +201,17 @@ function listCards(rebuild = true) {
 }
 
 function checkFit() {
+  // La portada con Apertura y la despedida no tienen caja: su texto solo desborda si se sale de la pantalla.
+  // Medirlas como caja avisaba siempre, porque las palabras del título salen de sus renglones apretados.
+  if (previewCard && (previewCard.classList.contains('cover-apertura') || previewCard.classList.contains('telon'))) {
+    // Se mide cada parte y no la tarjeta: con su alto máximo, lo que no cabe cae fuera de ella sin agrandarla.
+    const screen = previewOutput.getBoundingClientRect()
+    get('overflow').hidden = [...previewCard.children].every(part => {
+      const box = part.getBoundingClientRect()
+      return box.bottom <= screen.bottom + 1 && box.right <= screen.right + 1
+    })
+    return
+  }
   // En las citas recorta y mide el cuerpo: el halo, el velo o la banda pueden salir de la caja a propósito.
   const box = previewCard?.querySelector<HTMLElement>('.card-fit') ?? previewCard
   get('overflow').hidden = !box || box.scrollHeight <= box.clientHeight + 1
