@@ -3,7 +3,7 @@
 // Dibuja desde la forma de onda guardada; la canción se decodifica una sola vez por sesión para sonar y para
 // generar los WAV de los tramos.
 import { parseSeconds } from './audio-editor.js'
-import { clampGain, clampView as clampSongView, computePeaks, decodePeaks, encodePeaks, gainFactor, gainLabel, gainMax, gainMin, isDrag, levelGain, nextUnmarked, panView, peakLevel, peaksPerSecond, pressMark, roundTenth, saturates, songEnd, songTargets } from './song.js'
+import { clampGain, clampView as clampSongView, computePeaks, decodePeaks, encodePeaks, gainFactor, gainLabel, gainMax, gainMin, isDrag, levelGain, limitRange, markAtLimit, maxRangeSeconds, nextUnmarked, panView, peakLevel, peaksPerSecond, pressMark, roundTenth, saturates, songEnd, songTargets } from './song.js'
 import type { MarkState, SongView } from './song.js'
 import { encodeClip } from './wav.js'
 import type { AudioAsset, Card, Episode, EpisodeSong, SongRange } from './model.js'
@@ -117,6 +117,9 @@ export function setupSongPanel(host: SongPanelHost) {
   const targets = () => songTargets(episode.cards)
   const cardById = (id?: string) => episode.cards.find((card) => card.id === id)
   const number = (card: Card) => card.kind === 'cover' ? 'P' : String(targets().filter((item) => item.kind === 'quote').indexOf(card) + 1)
+  // «la cita 8» o «la portada», para el aviso de tramo acortado.
+  const shortName = (card: Card) => card.kind === 'cover' ? 'la portada' : `la cita ${number(card)}`
+  const shortenedNotice = (card: Card) => `Tramo de ${shortName(card)} acortado a ${maxRangeSeconds} s.`
   const label = (card: Card) => card.kind === 'cover' ? 'Portada' : `cita ${number(card)} · ${firstWords(card.text) || 'sin texto'}`
   const gain = () => song.gain ?? 0
   const level = () => gainFactor(gain())
@@ -277,9 +280,12 @@ export function setupSongPanel(host: SongPanelHost) {
     const range = card.songRange
     if (!range || adjusting) return
     const value = roundTenth(seconds)
-    const next = which === 'start'
+    const wanted = which === 'start'
       ? { start: Math.max(0, Math.min(roundTenth(range.end - 0.1), value)), end: range.end }
       : { start: range.start, end: Math.min(songEnd(duration()), Math.max(roundTenth(range.start + 0.1), value)) }
+    // Tope de 11 s: el final no pasa de inicio + 11 s y, si el inicio va hacia atrás, el final lo acompaña.
+    const { range: next, shortened } = limitRange(wanted)
+    if (shortened) say(shortenedNotice(card))
     if (next.start === range.start && next.end === range.end) return
     setRange(card, next)
   }
@@ -296,15 +302,27 @@ export function setupSongPanel(host: SongPanelHost) {
     if (result === 'ignored') { say('El final tiene que quedar después del inicio.', true); return }
     say()
     if (result === 'start') selected = mark.target
-    else {
-      const done = episode.cards.find((card) => card.songRange && card.id === selected)
-      host.changed()
-      if (done) say(`Tramo de ${label(done)}: ${clock(done.songRange!.start)} a ${clock(done.songRange!.end)}.`)
-    }
+    else closed()
     renderList()
     updateMarking()
     updateTransport()
     redraw()
+  }
+
+  // Tramo cerrado por M o por el tope de 11 s: avisa y pasa la selección a la siguiente tarjeta sin tramo.
+  function closed() {
+    const done = episode.cards.find((card) => card.songRange && card.id === selected)
+    host.changed()
+    if (done) say(mark.shortened ? shortenedNotice(done) : `Tramo de ${label(done)}: ${clock(done.songRange!.start)} a ${clock(done.songRange!.end)}.`)
+  }
+
+  // Mientras suena con un inicio marcado, al llegar a inicio + 11 s el final se marca solo; la canción sigue.
+  function closeAtLimit() {
+    if (adjusting || !source || !markAtLimit(mark, episode.cards, position(), duration())) return
+    closed()
+    renderList()
+    updateMarking()
+    updateTransport()
   }
 
   // Escuchar: el WAV tal como va a sonar, con sus fundidos.
@@ -390,6 +408,16 @@ export function setupSongPanel(host: SongPanelHost) {
         field.append(caption, input)
         row.append(field)
       }
+      // Duración del tramo, junto a Inicio y Final.
+      const length = document.createElement('span')
+      length.className = 'song-length'
+      const lengthCaption = document.createElement('span')
+      lengthCaption.textContent = 'Duración'
+      const lengthValue = document.createElement('span')
+      lengthValue.className = 'song-length-value'
+      lengthValue.textContent = card.songRange ? `${decimal.format(roundTenth(card.songRange.end - card.songRange.start))} s` : '—'
+      length.append(lengthCaption, lengthValue)
+      row.append(length)
       return row
     }))
   }
@@ -413,9 +441,10 @@ export function setupSongPanel(host: SongPanelHost) {
       renderList()
       return
     }
-    say()
+    const { range, shortened } = limitRange({ start: draft.start, end: draft.end })
+    say(shortened ? shortenedNotice(card) : '')
     edge = which
-    setRange(card, { start: draft.start, end: draft.end })
+    setRange(card, range)
     show(card.songRange!)
   }
 
@@ -613,6 +642,7 @@ export function setupSongPanel(host: SongPanelHost) {
     if (!open) return
     const playing = !!source || !!listen
     if (playing) {
+      closeAtLimit()
       const at = position()
       // La vista sigue la reproducción: cuando la línea llega cerca del borde, pasa de página.
       if (follow && !drag && !pan && (at < view.start || at > view.start + view.span * 0.92)) {

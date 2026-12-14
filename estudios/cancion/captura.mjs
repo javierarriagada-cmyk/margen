@@ -1,4 +1,4 @@
-// Prueba de los encargos 5 y 6 en la aplicación real, con una canción generada de 12 minutos, y capturas a 1920×1080.
+// Prueba de los encargos 5, 6 y 7 en la aplicación real, con una canción generada de 12 minutos, y capturas a 1920×1080.
 // Los textos del episodio son inventados: el repositorio es público y no lleva letras de canciones reales.
 //
 //   npm run build
@@ -7,7 +7,8 @@
 // Genera la canción con ffmpeg (tonos y ruido) en una carpeta temporal, abre Margen con sus datos en otra carpeta
 // temporal, elige la canción (el diálogo de archivo devuelve la generada), marca 8 tramos con la tecla M, hace zoom,
 // arrastra un borde, sigue la reproducción, cierra el panel, guarda y mide. Encargo 6: texto entero de las citas,
-// arrastre de las dos ondas y volumen de la canción. Al final borra la canción y los datos.
+// arrastre de las dos ondas y volumen de la canción. Encargo 7: ningún tramo pasa de 11 s. Al final borra la
+// canción y los datos.
 // Guarda las capturas en esta carpeta y escribe las medidas en medidas.json.
 import { app, BrowserWindow, dialog } from 'electron'
 import { execFileSync } from 'node:child_process'
@@ -156,13 +157,19 @@ try {
   // Marcar 8 tramos con la tecla M: saltar con clic en la onda de arriba y pulsar M para inicio y final.
   const overview = await rect('#song-overview')
   const at = (seconds) => overview.x + (seconds / 720) * overview.width
-  const plan = [[2.3, 14.5], [31.4, 55.2], [92, 117.6], [181.3, 203], [272.2, 296.9], [360.5, 385], [482, 508.4], [602.7, 628.1]]
+  // Encargo 7: la portada y la cita 5 caben en 11 s; las demás se pasan y quedan en inicio + 11 s.
+  const plan = [[2.3, 12.4], [31.4, 55.2], [92, 117.6], [181.3, 203], [272.2, 296.9], [360.5, 369.9], [482, 508.4], [602.7, 628.1]]
+  const markNotices = []
   for (const [start, end] of plan) {
     await click(at(start + 0.3), overview.y + overview.height - 4)
     await key('M', 'm')
     await click(at(end), overview.y + overview.height - 4)
     await key('M', 'm')
+    markNotices.push(await js(`document.getElementById('song-status').textContent`))
   }
+  const lengths = () => js(`[...document.querySelectorAll('#song-list .song-length-value')].map((item) => item.textContent)`)
+  measures.encargo_7 = { marcar_con_m: { avisos: markNotices, duraciones: await lengths() } }
+  log('marcar con M y tope de 11 s', measures.encargo_7.marcar_con_m)
   const ranges = await js(`[...document.querySelectorAll('#song-list .song-row')].map((row) => [...row.querySelectorAll('input')].map((input) => input.value).join(' a '))`)
   log('tramos marcados', ranges)
   measures.tramos_marcados = ranges
@@ -405,6 +412,89 @@ try {
   e6.guardado = { volumen: savedGain.song.gain, wav_en_carpeta: wavs(), tarjetas_con_tramo: savedGain.cards.filter((card) => card.songRange).length }
   log('guardado con volumen', e6.guardado)
   measures.encargo_6 = e6
+
+  // ——— Encargo 7: tope de 11 s ———
+  const e7 = measures.encargo_7
+  await press('open-song')
+  await until(`document.getElementById('song-panel').open && document.getElementById('song-play').textContent === 'Reproducir'`, 'panel abierto para el encargo 7')
+  const rangeOf = (index) => js(`[...document.querySelectorAll('#song-list .song-row')[${index}].querySelectorAll('input')].map((input) => input.value).join(' a ')`)
+  const status = () => js(`document.getElementById('song-status').textContent`)
+
+  // Sin segunda M: quitar el tramo de la cita 6, marcar el inicio sonando y dejar que pasen más de 11 s.
+  await js(`document.querySelectorAll('#song-list .song-pick')[6].click()`)
+  await paint()
+  await press('song-remove')
+  await paint()
+  const ov7 = await rect('#song-overview')
+  await click(ov7.x + (470 / 720) * ov7.width, ov7.y + ov7.height - 4)
+  await key('Space', ' ')
+  await wait(300)
+  await key('M', 'm')
+  const pendingMarking = await marking()
+  await wait(11800)
+  e7.sin_segunda_m = {
+    marcando_al_empezar: pendingMarking,
+    tramo: await rangeOf(6),
+    aviso: await status(),
+    sigue_sonando: await js(`document.getElementById('song-play').textContent`) === 'Pausar',
+    marcando_despues: await marking(),
+  }
+  await key('Space', ' ')
+  log('sin segunda M', e7.sin_segunda_m)
+
+  // Corregir con flechas: alargar el final de la cita 5 (9,4 s) con → no lo deja pasar de 11 s.
+  await js(`document.querySelectorAll('#song-list .song-pick')[5].click()`)
+  await paint()
+  await press('song-edge-end')
+  const before5 = await rangeOf(5)
+  for (let step = 0; step < 30; step++) await key('Right')
+  e7.flechas_final = { antes: before5, despues: await rangeOf(5), aviso: await status() }
+  // Mover el inicio hacia atrás 2 s: el final lo acompaña y el tramo queda en 11 s.
+  await press('song-edge-start')
+  for (let step = 0; step < 20; step++) await key('Left')
+  e7.flechas_inicio = { despues: await rangeOf(5), aviso: await status() }
+  log('flechas', e7.flechas_final, e7.flechas_inicio)
+
+  // Arrastrar con el mouse el final de la cita 2 más allá de inicio + 11 s.
+  await js(`document.querySelectorAll('#song-list .song-pick')[2].click()`)
+  await paint()
+  const before2 = await rangeOf(2)
+  const zr7 = await rect('#song-zoom')
+  const [viewStart, viewSpan] = await viewOf()
+  const end2 = await js(`+document.querySelectorAll('#song-list .song-row')[2].querySelectorAll('input')[1].value.replace(',', '.')`)
+  const start2 = await js(`+document.querySelectorAll('#song-list .song-row')[2].querySelectorAll('input')[0].value.replace(',', '.')`)
+  // Primero se acorta 3 s para tener dónde alargar.
+  await press('song-edge-end')
+  for (let step = 0; step < 30; step++) await key('Left')
+  const shortened2 = await rangeOf(2)
+  const edgeAt = zr7.x + ((end2 - 3 - viewStart) / viewSpan) * zr7.width
+  await drag({ x: edgeAt, y: zr7.y + zr7.height / 2 }, { x: edgeAt + 400, y: zr7.y + zr7.height / 2 })
+  e7.arrastre_final = { antes: before2, acortado_con_flechas: shortened2, despues_de_arrastrar_400_px: await rangeOf(2), inicio: start2, aviso: await status() }
+  log('arrastre', e7.arrastre_final)
+
+  // Escribir un final 20 s después del inicio en la cita 7.
+  const start7 = await js(`document.querySelectorAll('#song-list .song-row')[7].querySelectorAll('input')[0].value`)
+  const typedEnd = String(+start7.replace(',', '.') + 20).replace('.', ',')
+  await js(`(() => { const input = document.querySelectorAll('#song-list .song-row')[7].querySelectorAll('input')[1]; input.value = ${JSON.stringify(typedEnd)}; input.dispatchEvent(new Event('change')) })()`)
+  await paint()
+  e7.escribir_final = { escrito: typedEnd, tramo: await rangeOf(7), aviso: await status() }
+  log('escribir', e7.escribir_final)
+  e7.duraciones = await lengths()
+  await js(`document.querySelectorAll('#song-list .song-pick')[2].click()`)
+  await paint()
+  await js(`(() => { const input = document.querySelectorAll('#song-list .song-row')[7].querySelectorAll('input')[1]; input.value = ${JSON.stringify(typedEnd)}; input.dispatchEvent(new Event('change')) })()`)
+  await paint()
+  await shot('panel-tope-11-segundos.png')
+
+  // Guardar: todos los tramos de 11 s o menos, con su WAV.
+  await press('song-close')
+  await until(`!document.getElementById('song-panel').open && !document.getElementById('save').disabled`, 'panel cerrado tras el tope')
+  await press('save')
+  await until(`document.getElementById('notice').textContent === 'Episodio guardado.' && !document.getElementById('open-song').disabled`, 'guardado con el tope')
+  const saved7 = JSON.parse(fs.readFileSync(path.join(data, 'episodios', episodeId, 'episode.json'), 'utf8'))
+  const longest = Math.max(...saved7.cards.filter((card) => card.songRange).map((card) => card.songRange.end - card.songRange.start))
+  e7.guardado = { tarjetas_con_tramo: saved7.cards.filter((card) => card.songRange).length, tramo_mas_largo_s: +longest.toFixed(1), wav_en_carpeta: wavs() }
+  log('guardado con el tope', e7.guardado)
 
   // Reabrir el episodio (recargando el editor): el panel dibuja desde la forma de onda guardada antes de decodificar.
   win.webContents.reload()

@@ -120,7 +120,7 @@ export function validate(episode: Episode) {
     }
     if (card.songRange !== undefined) {
       if ((card.kind !== 'quote' && card.kind !== 'cover') || !episode.song) throw new Error('Un tramo de canción requiere una cita o la portada de un episodio con canción.')
-      if (!validSongRange(card.songRange, episode.song.duration)) throw new Error('Un tramo de la canción no es válido: revisa que el final quede después del inicio y dentro de la canción.')
+      if (!validSongRange(card.songRange, episode.song.duration)) throw new Error('Un tramo de la canción no es válido: revisa que el final quede después del inicio, dentro de la canción y a no más de 11 s del inicio.')
       if (!card.audio) throw new Error('Falta el audio de un tramo de la canción.')
     }
     if (card.audio !== undefined) {

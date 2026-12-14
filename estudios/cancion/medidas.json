@@ -3,42 +3,109 @@
     "archivo": "MP3 estéreo 44,1 kHz 192 kb/s generado con ffmpeg",
     "duracion": "12:00",
     "bytes": 17281611,
-    "generada_en_ms": 18706
+    "generada_en_ms": 17857
   },
-  "elegir_cancion_ms": 2688,
+  "elegir_cancion_ms": 2643,
   "forma_de_onda": {
     "bytes": 36016
   },
   "decodificar_y_picos": {
     "decodificar_ms_en_cache": 0,
-    "picos_ms": 134
+    "picos_ms": 124
   },
   "abrir_panel_ms": 52,
+  "encargo_7": {
+    "marcar_con_m": {
+      "avisos": [
+        "Tramo de Portada: 0:02,2 a 0:12,6.",
+        "Tramo de la cita 1 acortado a 11 s.",
+        "Tramo de la cita 2 acortado a 11 s.",
+        "Tramo de la cita 3 acortado a 11 s.",
+        "Tramo de la cita 4 acortado a 11 s.",
+        "Tramo de cita 5 · Aprendí a callar mirando a los…: 6:00,5 a 6:10,1.",
+        "Tramo de la cita 6 acortado a 11 s.",
+        "Tramo de la cita 7 acortado a 11 s."
+      ],
+      "duraciones": [
+        "10,4 s",
+        "11,0 s",
+        "11,0 s",
+        "11,0 s",
+        "11,0 s",
+        "9,6 s",
+        "11,0 s",
+        "11,0 s"
+      ]
+    },
+    "sin_segunda_m": {
+      "marcando_al_empezar": "Marcando: cita 6 · inicio en 7:49,8, M otra vez para el final",
+      "tramo": "469,8 a 480,8",
+      "aviso": "Tramo de la cita 6 acortado a 11 s.",
+      "sigue_sonando": true,
+      "marcando_despues": "Todas las tarjetas tienen tramo. Elige una en la lista para rehacerla."
+    },
+    "flechas_final": {
+      "antes": "360,5 a 370,1",
+      "despues": "360,5 a 371,5",
+      "aviso": "Tramo de la cita 5 acortado a 11 s."
+    },
+    "flechas_inicio": {
+      "despues": "358,5 a 369,5",
+      "aviso": "Tramo de la cita 5 acortado a 11 s."
+    },
+    "arrastre_final": {
+      "antes": "91,9 a 102,9",
+      "acortado_con_flechas": "91,9 a 99,9",
+      "despues_de_arrastrar_400_px": "91,9 a 102,9",
+      "inicio": 91.9,
+      "aviso": "Tramo de la cita 2 acortado a 11 s."
+    },
+    "escribir_final": {
+      "escrito": "622,8",
+      "tramo": "602,8 a 613,8",
+      "aviso": "Tramo de la cita 7 acortado a 11 s."
+    },
+    "duraciones": [
+      "10,4 s",
+      "10,7 s",
+      "11,0 s",
+      "9,7 s",
+      "11,0 s",
+      "11,0 s",
+      "11,0 s",
+      "11,0 s"
+    ],
+    "guardado": {
+      "tarjetas_con_tramo": 8,
+      "tramo_mas_largo_s": 11,
+      "wav_en_carpeta": 8
+    }
+  },
   "tramos_marcados": [
-    "2,2 a 14,7",
-    "31,6 a 55,3",
-    "91,9 a 117,8",
-    "181,2 a 202,8",
-    "272,1 a 296,7",
-    "360,5 a 385,1",
-    "482,1 a 508,4",
-    "602,8 a 628,2"
+    "2,2 a 12,6",
+    "31,6 a 42,6",
+    "91,9 a 102,9",
+    "181,2 a 192,2",
+    "272,1 a 283,1",
+    "360,5 a 370,1",
+    "482,1 a 493,1",
+    "602,8 a 613,8"
   ],
   "arrastre": {
-    "final_antes": "202,8",
-    "final_despues": "200,7",
-    "ms_30_pasos": 1132,
-    "con_flechas": "200,9"
+    "final_antes": "192,2",
+    "final_despues": "190,7",
+    "ms_30_pasos": 1191,
+    "con_flechas": "190,9"
   },
   "reproduccion": {
     "boton": "Pausar",
-    "tiempo_a_0_4_s": "3:01,5 / 12:00,0",
-    "tiempo_a_6_4_s": "3:07,5 / 12:00,0",
+    "tiempo_a_0_4_s": "3:01,6 / 12:00,0",
+    "tiempo_a_6_4_s": "3:07,6 / 12:00,0",
     "cuadros": {
-      "cuadros": 394,
+      "cuadros": 395,
       "mediana_ms": 16.7,
       "p95_ms": 16.8,
-      "max_ms": 33.3,
+      "max_ms": 33.2,
       "sobre_50ms": 0
     }
   },
@@ -47,14 +114,14 @@
     "panel_abierto_tras_esc": true,
     "marcando": "Marcando: Portada"
   },
-  "generar_8_wav_ms": 549,
-  "ficha_portada_tras_cerrar": "Tramo de la canción · 0:02,2 a 0:14,7",
+  "generar_8_wav_ms": 374,
+  "ficha_portada_tras_cerrar": "Tramo de la canción · 0:02,2 a 0:12,6",
   "guardado": {
     "wav_en_carpeta": 8,
     "tarjetas_con_tramo": 8,
     "portada": {
       "start": 2.2,
-      "end": 14.7
+      "end": 12.6
     },
     "archivos_cancion": 2
   },
@@ -62,7 +129,7 @@
     "wav_en_carpeta": 8,
     "cita_1": {
       "start": 31.9,
-      "end": 55.3
+      "end": 42.6
     }
   },
   "encargo_6": {
@@ -134,14 +201,14 @@
     "lista_con_desplazamiento": true,
     "controles_visibles": true,
     "arrastre_onda_grande": {
-      "vista_antes": 176.05,
-      "vista_despues": 181.29,
-      "esperado": 181.29
+      "vista_antes": 171.05,
+      "vista_despues": 176.29,
+      "esperado": 176.29
     },
     "clic_de_3px": {
       "tiempo_antes": "3:01,2 / 12:00,0",
-      "tiempo_despues": "3:22,2 / 12:00,0",
-      "vista": 181.29
+      "tiempo_despues": "3:17,2 / 12:00,0",
+      "vista": 176.29
     },
     "tope_izquierdo": 0,
     "arrastre_onda_chica": {
@@ -157,17 +224,16 @@
     "seguimiento": {
       "tras_arrastre": 108.09,
       "un_segundo_y_medio_despues": 108.09,
-      "tras_espacio": 91.68,
+      "tras_espacio": 91.66,
       "suena_en": 94.4,
       "vuelve_a_seguir": true
     },
     "volumen": {
       "valor": "+4 dB",
       "aviso": true,
-      "regenerar_8_wav_ms": 644,
+      "regenerar_8_wav_ms": 458,
       "avance": [
         "Ajustando volumen: 1 de 8",
-        "Ajustando volumen: 2 de 8",
         "Ajustando volumen: 3 de 8",
         "Ajustando volumen: 4 de 8",
         "Ajustando volumen: 5 de 8",
@@ -191,15 +257,15 @@
     }
   },
   "reabrir": {
-    "onda_dibujada_ms": 26,
+    "onda_dibujada_ms": 29,
     "aun_decodificando_al_dibujar": true,
-    "lista_para_sonar_ms": 2779
+    "lista_para_sonar_ms": 3233
   },
   "ficha_portada": {
     "ajustar": true,
     "recortar": false,
     "grabar": false,
-    "audio": "Tramo de la canción · 0:02,2 a 0:14,7"
+    "audio": "Tramo de la canción · 0:02,2 a 0:12,6"
   },
   "obs_recargada": {
     "portada": true,

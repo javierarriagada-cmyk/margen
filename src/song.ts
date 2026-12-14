@@ -9,6 +9,10 @@ export const fadeOut = 0.8
 export const shortRange = 3
 // Al marcar el inicio, la mano llega tarde: el inicio queda 0,3 s antes de la pulsación.
 export const handDelay = 0.3
+// Encargo 7, por derechos de autor: ningún tramo de la canción dura más de 11 s. Si el párrafo es más largo, el
+// inicio se queda donde está y el final pasa a ser inicio + 11 s. Lo usan M, el corte automático mientras suena,
+// los bordes, los segundos escritos y la validación al guardar.
+export const maxRangeSeconds = 11
 // Valores de la forma de la onda por segundo de canción (3000 por minuto).
 export const peaksPerSecond = 50
 
@@ -34,9 +38,21 @@ export function fadeLengths(length: number) {
   return { in: Math.min(fadeIn, length / 4), out: length < shortRange ? length / 4 : fadeOut }
 }
 
+// Final más lejano que admite un tramo que empieza en start.
+export function rangeLimit(start: number) {
+  return roundTenth(start + maxRangeSeconds)
+}
+
+// Tramo con el tope de 11 s: si pasa, el final queda en inicio + 11 s (también cuando se movió el inicio hacia atrás).
+export function limitRange(range: SongRange): { range: SongRange; shortened: boolean } {
+  const end = Math.min(range.end, rangeLimit(range.start))
+  return end < range.end ? { range: { start: range.start, end }, shortened: true } : { range, shortened: false }
+}
+
 export function validSongRange(range: SongRange | undefined, duration: number) {
   return Boolean(range) && typeof range === 'object' && isTenth(range!.start) && isTenth(range!.end) &&
-    range!.start >= 0 && range!.end > range!.start && Number.isFinite(duration) && range!.end <= songEnd(duration) + 1e-9
+    range!.start >= 0 && range!.end > range!.start && Number.isFinite(duration) && range!.end <= songEnd(duration) + 1e-9 &&
+    range!.end - range!.start <= maxRangeSeconds + 1e-9
 }
 
 export function songTargets(cards: Card[]) {
@@ -54,7 +70,8 @@ export function nextUnmarked(cards: Card[], afterId?: string) {
   return undefined
 }
 
-export type MarkState = { target?: string; pending?: number }
+// shortened dice si el último final marcado se cortó a inicio + 11 s.
+export type MarkState = { target?: string; pending?: number; shortened?: boolean }
 export type MarkResult = 'start' | 'end' | 'ignored'
 
 // Una pulsación de M: la primera fija el inicio (compensado), la segunda el final y pasa a la siguiente tarjeta sin
@@ -66,12 +83,24 @@ export function pressMark(state: MarkState, cards: Card[], pressed: number, dura
     state.pending = Math.min(compensate(pressed), Math.max(0, songEnd(duration) - 0.1))
     return 'start'
   }
-  const end = Math.min(songEnd(duration), roundTenth(pressed))
+  const end = Math.min(songEnd(duration), roundTenth(pressed), rangeLimit(state.pending))
   if (end <= state.pending) return 'ignored'
+  state.shortened = roundTenth(pressed) > end && end === rangeLimit(state.pending)
   card.songRange = { start: state.pending, end }
   state.pending = undefined
   state.target = nextUnmarked(cards, card.id)
   return 'end'
+}
+
+// Mientras suena después de la primera M: al llegar a inicio + 11 s sin segunda M, el final se marca solo ahí y se
+// pasa a la tarjeta siguiente, igual que con la segunda M. Devuelve si cerró el tramo.
+export function markAtLimit(state: MarkState, cards: Card[], position: number, duration: number) {
+  if (state.pending === undefined) return false
+  const limit = rangeLimit(state.pending)
+  if (position < limit - 1e-6 || limit > songEnd(duration)) return false
+  if (pressMark(state, cards, limit, duration) !== 'end') return false
+  state.shortened = true
+  return true
 }
 
 export function rangeKey(range: SongRange) {

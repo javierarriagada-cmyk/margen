@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { EpisodeStore, newEpisode, validate } from '../dist/store.js'
 import { Recording } from '../dist/session.js'
-import { clampView, compensate, computePeaks, decodePeaks, dragThreshold, encodePeaks, isDrag, levelGain, nextUnmarked, panView, peakLevel, pressMark, saturates, songEnd } from '../dist/song.js'
+import { clampView, compensate, computePeaks, decodePeaks, dragThreshold, encodePeaks, isDrag, levelGain, limitRange, markAtLimit, maxRangeSeconds, nextUnmarked, panView, peakLevel, pressMark, saturates, songEnd } from '../dist/song.js'
 import { encodeClip } from '../dist/wav.js'
 
 const rate = 1000
@@ -135,7 +135,7 @@ test('validation rejects ranges that end before they start, negatives and ranges
   assert.throws(broken((_, card) => { card.songRange = { start: -0.1, end: 2 } }), /tramo/)
   assert.throws(broken((_, card) => { card.songRange = { start: 500, end: 600.2 } }), /tramo/)
   assert.throws(broken((_, card) => { card.songRange = { start: 1.25, end: 2 } }), /tramo/)
-  assert.doesNotThrow(broken((_, card) => { card.songRange = { start: 500, end: songEnd(600.04) } }))
+  assert.doesNotThrow(broken((_, card) => { card.songRange = { start: 590, end: songEnd(600.04) } }))
   assert.throws(broken((episode) => { delete episode.song }), /canción/)
   assert.throws(broken((_, card) => { delete card.audio }), /audio/)
   assert.throws(broken((episode) => { episode.song.duration = -1 }), /canción/)
@@ -319,4 +319,63 @@ test('a move of less than 4 px is a click and dragging never takes the view past
     const view = panView({ start: Math.random() * duration, span: 2 + Math.random() * 600 }, (Math.random() - 0.5) * 4000, duration)
     assert.ok(view.start >= 0 && view.start + view.span <= duration + 1e-9)
   }
+})
+
+// Encargo 7: ningún tramo de la canción pasa de 11 s.
+const markCards = () => [
+  { id: 'q1', kind: 'quote', title: '', text: 'Primera' },
+  { id: 'q2', kind: 'quote', title: '', text: 'Segunda' },
+]
+
+test('a second M later than start + 11 s ends the range at start + 11 s', () => {
+  assert.equal(maxRangeSeconds, 11)
+  const cards = markCards()
+  const state = { target: 'q1' }
+  pressMark(state, cards, 10.3, 120)
+  assert.equal(state.pending, 10)
+  assert.equal(pressMark(state, cards, 25, 120), 'end')
+  assert.deepEqual(cards[0].songRange, { start: 10, end: 21 })
+  assert.equal(state.shortened, true)
+  assert.equal(state.target, 'q2')
+  // Una segunda M dentro de los 11 s no se acorta.
+  pressMark(state, cards, 40.3, 120)
+  pressMark(state, cards, 47, 120)
+  assert.deepEqual(cards[1].songRange, { start: 40, end: 47 })
+  assert.equal(state.shortened, false)
+})
+
+test('without a second M, reaching start + 11 s closes the range there and moves to the next card', () => {
+  const cards = markCards()
+  const state = { target: 'q1' }
+  assert.equal(markAtLimit(state, cards, 15, 120), false)
+  pressMark(state, cards, 10.3, 120)
+  assert.equal(markAtLimit(state, cards, 20.95, 120), false)
+  assert.equal(cards[0].songRange, undefined)
+  assert.equal(markAtLimit(state, cards, 21.02, 120), true)
+  assert.deepEqual(cards[0].songRange, { start: 10, end: 21 })
+  assert.equal(state.pending, undefined)
+  assert.equal(state.target, 'q2')
+  assert.equal(state.shortened, true)
+  assert.equal(markAtLimit(state, cards, 22, 120), false)
+})
+
+test('moving or typing an edge never leaves a range longer than 11 s', () => {
+  // Final arrastrado o escrito en 30,0 con inicio 10,0.
+  assert.deepEqual(limitRange({ start: 10, end: 30 }), { range: { start: 10, end: 21 }, shortened: true })
+  // Inicio movido de 10,0 a 5,0 con final 21,0: el final lo acompaña.
+  assert.deepEqual(limitRange({ start: 5, end: 21 }), { range: { start: 5, end: 16 }, shortened: true })
+  assert.deepEqual(limitRange({ start: 10, end: 21 }), { range: { start: 10, end: 21 }, shortened: false })
+  assert.deepEqual(limitRange({ start: 0.3, end: 12 }), { range: { start: 0.3, end: 11.3 }, shortened: true })
+})
+
+test('a range of exactly 11.0 s is accepted and one of 11.1 s is rejected when saving', async (t) => {
+  const exact = songEpisode()
+  exact.cards[1].songRange = { start: 12.3, end: 23.3 }
+  assert.doesNotThrow(() => validate(exact))
+  const long = songEpisode()
+  long.cards[1].songRange = { start: 12.3, end: 23.4 }
+  assert.throws(() => validate(long), /11 s/)
+  const root = await mkdtemp(join(tmpdir(), 'margen-song-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await assert.rejects(new EpisodeStore(root).save(long), /11 s/)
 })
