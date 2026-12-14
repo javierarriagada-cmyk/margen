@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+  Estado actual: usa tal cual dist/card.js y dist/ui/card.css de Margen (correr `npm run build` antes).
+  Parámetros:
+    fondo=clara|oscura   cita=corta|larga
+    efecto=(vacío: tarjeta quieta) | fade | rise | reveal | cambio | subrayado | ampliacion
+           | portada | portada-fundido | imagen | video | despedida
+  Con efecto, las animaciones quedan congeladas y window.ir(ms) mueve el tiempo (lo usa captura.cjs).
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/dist/ui/card.css">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  #camara { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  .stage { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  #reloj { position: absolute; right: 18px; bottom: 14px; z-index: 9; font: 600 22px/1 Inter, sans-serif;
+    color: #fff; background: rgb(0 0 0 / .55); padding: 6px 10px; border-radius: 4px; }
+  #reloj:empty { display: none; }
+</style>
+</head>
+<body class="overlay">
+<img id="camara" alt="">
+<main class="stage"><div id="output" class="stage-output"><div id="primary" class="stage-plane"></div></div></main>
+<div id="reloj"></div>
+<script type="module">
+import { showCard, setQuoteHighlight } from '/dist/card.js'
+import { citas, params, ponerFondo, congelar } from './comun.js'
+
+const fondo = params.get('fondo') ?? 'oscura'
+const efecto = params.get('efecto') ?? ''
+const cita = citas[params.get('cita') ?? 'corta']
+const appearance = { size: 36, opacity: 78 }  // valores de un episodio nuevo (src/store.ts)
+const primary = document.getElementById('primary')
+await ponerFondo(fondo)
+// Se piden las fuentes antes de capturar: si no, la primera captura puede salir sin letra.
+await Promise.all(['400 20px Lora', 'italic 400 20px Lora', '400 20px Inter', '600 20px Inter'].map(f => document.fonts.load(f, 'áé«»“”')))
+await document.fonts.ready
+
+// Igual que lo que arma Pegar guion: título vacío y el texto de la cita.
+const quote = (extra = {}) => ({ id: 'c', kind: 'quote', title: '', text: cita.texto, ...extra })
+const frase = cita.texto.indexOf('machucón') >= 0
+  ? { start: cita.texto.indexOf('aunque'), end: cita.texto.length }
+  : { start: cita.texto.indexOf('y que hemos'), end: cita.texto.length - 1 }
+const imagen = new URL('../fondos/imagen-prueba.png', import.meta.url).href
+
+if (!efecto) showCard(primary, quote(), appearance, { animated: false })
+else if (['fade', 'rise', 'reveal'].includes(efecto)) showCard(primary, quote({ entranceEffect: efecto }), appearance)
+else if (efecto === 'cambio') {
+  showCard(primary, { id: 'a', kind: 'quote', title: '', text: citas.corta.texto }, appearance, { animated: false })
+  showCard(primary, { id: 'b', kind: 'quote', title: '', text: citas.larga.texto }, appearance)
+} else if (efecto === 'subrayado' || efecto === 'ampliacion') {
+  const view = showCard(primary, quote({ highlight: frase, highlightMode: efecto === 'subrayado' ? 'underline' : 'expand' }),
+    appearance, { animated: false })
+  getComputedStyle(view.node).color
+  setQuoteHighlight(view, true)
+  getComputedStyle(view.node.querySelector('.quote-highlight')).backgroundColor // fuerza la transición CSS
+} else if (efecto === 'portada' || efecto === 'portada-fundido') {
+  showCard(primary, { id: 'p', kind: 'cover', title: 'Reyes que no quieren reyes pero que reinan lo mismo',
+    text: 'José Larralde y la ley que heredó al feudo', entranceEffect: efecto === 'portada' ? 'editorial' : 'fade' }, appearance)
+} else if (efecto === 'imagen') {
+  showCard(primary, { id: 'i', kind: 'image', title: 'La pampa', text: 'Fotografía de archivo', entranceEffect: 'gallery',
+    photoFocus: 'center' }, appearance, { imageUrl: imagen })
+} else if (efecto === 'video') {
+  showCard(primary, { id: 'v', kind: 'image', title: 'Fragmento de entrevista', text: '', entranceEffect: 'fade' },
+    appearance, { imageUrl: imagen })
+} else if (efecto === 'despedida') {
+  showCard(primary, { id: 'f', kind: 'farewell', title: 'Gracias por acompañarme', text: '' }, appearance)
+}
+if (efecto) {
+  // Espera a que la imagen de la tarjeta esté cargada antes de congelar.
+  await Promise.all([...document.querySelectorAll('.card img')].map(i => i.decode().catch(() => {})))
+  congelar()
+}
+window.listo = true
+</script>
+</body>
+</html>

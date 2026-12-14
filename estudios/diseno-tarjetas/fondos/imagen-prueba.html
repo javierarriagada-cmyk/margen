@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Imagen de prueba para las tarjetas de imagen y video: un paisaje de llanura en sepia, dibujado,
+     para no depender de una foto con derechos. 1600×1000. -->
+<html lang="es"><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1600px;height:1000px;overflow:hidden}
+</style></head><body>
+<svg width="1600" height="1000" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdb898"/><stop offset=".62" stop-color="#efe2c8"/><stop offset=".63" stop-color="#8f7a58"/><stop offset="1" stop-color="#5e4c33"/></linearGradient>
+ <filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="3"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="table" tableValues="0 .16"/></feComponentTransfer></filter>
+ <radialGradient id="v" cx="50%" cy="50%" r="75%"><stop offset=".55" stop-opacity="0"/><stop offset="1" stop-color="#2a1d10" stop-opacity=".65"/></radialGradient>
+</defs>
+<rect width="1600" height="1000" fill="url(#cielo)"/>
+<path d="M0 630 Q 400 600 800 628 T 1600 618 L1600 640 L0 640Z" fill="#7b6748"/>
+<g stroke="#3b2c1c" stroke-width="7">
+ <line x1="180" y1="560" x2="180" y2="760"/><line x1="420" y1="590" x2="420" y2="720"/><line x1="640" y1="605" x2="640" y2="690"/><line x1="820" y1="612" x2="820" y2="672"/>
+ <path d="M180 600 L420 618 L640 628 L820 634 M180 650 L420 660 L640 662 L820 662" stroke-width="2.5" fill="none"/>
+</g>
+<path d="M1180 640 l40 -160 l30 0 l40 160z" fill="#4a3826"/><circle cx="1235" cy="470" r="48" fill="#4a3826"/>
+<ellipse cx="1280" cy="250" rx="90" ry="90" fill="#f6ecd8" opacity=".8"/>
+<rect width="1600" height="1000" fill="url(#v)"/><rect width="1600" height="1000" filter="url(#g)"/>
+</svg></body></html>
