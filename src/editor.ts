@@ -1,10 +1,11 @@
 import { clearCard, positionCard, setCardVisibility, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
 import type { CardView } from './card.js'
-import { audioTypes, companionCard, entranceEffect, kinds, textSizeRange } from './model.js'
+import { audioTypes, cardOpacity as backgroundOpacity, companionCard, entranceEffect, kinds, quoteVariant, quoteVariants, quoteWidth, textSizeRange } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
 import { enablePreviewLayout } from './preview-layout.js'
 import { buildScript } from './script-import.js'
-import type { GuionImportado } from './script-import.js'
+import type { GuionImportado, Propuesta } from './script-import.js'
+import { asignarVariantes } from './variants.js'
 import { scriptFragments } from './script-html.js'
 import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo } from './model.js'
 
@@ -23,6 +24,7 @@ const previewCompanion = get('preview-companion')
 const size = get<HTMLInputElement>('size')
 const opacity = get<HTMLInputElement>('opacity')
 const cardOpacity = get<HTMLInputElement>('card-opacity')
+const textOpacity = get<HTMLInputElement>('text-opacity')
 const remotePanel = get<HTMLDetailsElement>('remote-panel')
 const remoteAddress = get<HTMLSelectElement>('remote-address')
 let pairing: RemotePairing | null = null
@@ -177,7 +179,8 @@ function listCards(rebuild = true) {
       const row = document.createElement('li')
       const control = document.createElement('button')
       const kind = document.createElement('small')
-      kind.textContent = kinds[card.kind]
+      // La variante de cada cita a la vista, para leer la secuencia sin abrirlas.
+      kind.textContent = card.kind === 'quote' ? `${kinds.quote} · ${quoteVariants[quoteVariant(card)]}` : kinds[card.kind]
       control.append(kind, document.createElement('strong'))
       control.type = 'button'
       control.setAttribute('aria-current', String(index === selected))
@@ -198,7 +201,9 @@ function listCards(rebuild = true) {
 }
 
 function checkFit() {
-  get('overflow').hidden = !previewCard || previewCard.scrollHeight <= previewCard.clientHeight + 1
+  // En las citas recorta y mide el cuerpo: el halo, el velo o la banda pueden salir de la caja a propósito.
+  const box = previewCard?.querySelector<HTMLElement>('.card-fit') ?? previewCard
+  get('overflow').hidden = !box || box.scrollHeight <= box.clientHeight + 1
 }
 
 function renderPreview(animated = false) {
@@ -389,7 +394,8 @@ async function playLocalCue(cue: AudioCue) {
 enablePreviewLayout(previewOutput, (node, layout, commit) => {
   const card = current()
   const property = node.hasAttribute('data-linked-video') ? 'videoLayout' : 'layout'
-  const standardWidth = card.kind === 'cover' ? Math.min(50, episode.appearance.size + 12) : episode.appearance.size
+  const standardWidth = card.kind === 'cover' ? Math.min(50, episode.appearance.size + 12)
+    : card.kind === 'quote' && property === 'layout' ? quoteWidth(quoteVariant(card), episode.appearance.size) : episode.appearance.size
   const custom = { ...layout, baseWidth: card[property]?.baseWidth ?? standardWidth }
   positionCard(node, custom)
   if (!commit) return
@@ -400,9 +406,17 @@ enablePreviewLayout(previewOutput, (node, layout, commit) => {
 })
 
 function appearanceValues() {
-  cardOpacity.value = String(current().opacity ?? episode.appearance.opacity)
+  const card = current()
+  // En una cita sin opacidad propia el deslizador parte de la cifra de su variante.
+  cardOpacity.value = String(backgroundOpacity(card, episode.appearance))
   get('card-opacity-value').textContent = `${cardOpacity.value} %`
-  button('inherit-opacity').hidden = current().opacity === undefined
+  button('inherit-opacity').hidden = card.opacity === undefined
+  button('inherit-opacity').textContent = card.kind === 'quote' ? 'Usar la opacidad de la variante' : 'Usar la opacidad del episodio'
+  get('variant-field').hidden = card.kind !== 'quote'
+  get<HTMLSelectElement>('variant').value = quoteVariant(card)
+  get('text-opacity-field').hidden = card.kind !== 'quote'
+  textOpacity.value = String(card.textOpacity ?? 100)
+  get('text-opacity-value').textContent = `${textOpacity.value} %`
   get<HTMLSelectElement>('palette').value = episode.appearance.palette ?? 'graphite'
   get<HTMLInputElement>('camera-opening').checked = !!episode.appearance.cameraOpening
   size.value = String(episode.appearance.size)
@@ -551,8 +565,8 @@ const missingScript = 'No encontré texto en rojo en lo que copiaste. Copia el g
 
 // Muestra lo que se detectó antes de crear nada: la interpretación del guion puede fallar
 // en un caso raro y es más fácil desmarcar una cita aquí que borrar tarjetas después.
-// Devuelve los textos marcados, en orden, o null si se cancela.
-function reviewScript(script: GuionImportado): Promise<string[] | null> {
+// Devuelve las citas marcadas, en orden, o null si se cancela.
+function reviewScript(script: GuionImportado): Promise<Propuesta[] | null> {
   const dialog = get<HTMLDialogElement>('script-review')
   const create = button('script-create')
   get('script-title').textContent = script.titulo || 'Sin título'
@@ -596,7 +610,7 @@ function reviewScript(script: GuionImportado): Promise<string[] | null> {
   dialog.showModal()
   return new Promise((resolve) => {
     dialog.addEventListener('close', () => {
-      resolve(dialog.returnValue === 'create' ? script.citas.filter((_, index) => boxes[index].checked).map((cita) => cita.texto) : null)
+      resolve(dialog.returnValue === 'create' ? script.citas.filter((_, index) => boxes[index].checked) : null)
     }, { once: true })
   })
 }
@@ -612,20 +626,22 @@ async function pasteScript() {
   // Se pregunta después de leer el portapapeles para no pedir una confirmación inútil
   // cuando lo copiado no trae un guion.
   if (dirty && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos y armar un episodio con el guion?')) return
-  const texts = await reviewScript(script)
-  if (!texts) return
+  const quotes = await reviewScript(script)
+  if (!quotes) return
+  // Cada cita nace con la variante que propone la alternancia; después se cambia a mano.
+  const variants = asignarVariantes(quotes)
   const next = await api.create()
   const [cover] = next.cards
   const farewell = next.cards.at(-1)!
   next.cards = [
     { ...cover, title: script.titulo, text: '', entranceEffect: 'editorial' },
-    ...texts.map((text): Card => ({ id: crypto.randomUUID(), kind: 'quote', title: '', text })),
+    ...quotes.map(({ texto }, index): Card => ({ id: crypto.randomUUID(), kind: 'quote', title: '', text: texto, variant: variants[index].variante })),
     farewell,
   ]
   loadEditorEpisode(next)
   // No se guarda solo: el episodio queda pendiente para que Javier lo revise antes.
   changed()
-  notice(`Episodio armado con ${texts.length} ${texts.length === 1 ? 'cita' : 'citas'}. Revísalo y pulsa Guardar episodio para conservarlo.`)
+  notice(`Episodio armado con ${quotes.length} ${quotes.length === 1 ? 'cita' : 'citas'}. Revísalo y pulsa Guardar episodio para conservarlo.`)
 }
 
 function move(offset: number) {
@@ -707,7 +723,26 @@ function refreshCardOpacity() {
   for (const node of [previewCard, linkedView?.node]) {
     node?.style.setProperty('--card-alpha', String(Number(cardOpacity.value) / 100))
   }
+  if (previewCard?.classList.contains('card--quote')) {
+    const background = Number(cardOpacity.value) / 100
+    previewCard.style.setProperty('--fondo-alpha', String(background))
+    previewCard.style.setProperty('--letra-alpha', String(Number(textOpacity.value) / 100))
+    previewCard.classList.toggle('con-halo', background < .4)
+  }
 }
+textOpacity.addEventListener('input', () => {
+  current().textOpacity = Number(textOpacity.value)
+  if (current().textOpacity === 100) delete current().textOpacity
+  refreshCardOpacity()
+})
+get('variant').addEventListener('change', () => {
+  const card = current()
+  card.variant = get<HTMLSelectElement>('variant').value as Card['variant']
+  changed()
+  appearanceValues()
+  listCards()
+  renderPreview()
+})
 cardOpacity.addEventListener('input', () => {
   current().opacity = Number(cardOpacity.value)
   refreshCardOpacity()
@@ -785,7 +820,8 @@ action('play-quote-audio', () => api.act('quote-audio'))
 button('add').addEventListener('click', () => {
   selected = Math.min(selected + 1, episode.cards.length - 1)
   const kind = get<HTMLSelectElement>('add-kind').value as MiddleKind
-  episode.cards.splice(selected, 0, { id: crypto.randomUUID(), kind, title: '', text: '' })
+  // Una cita añadida a mano nace Grafito; la alternancia solo la propone Pegar guion.
+  episode.cards.splice(selected, 0, { id: crypto.randomUUID(), kind, title: '', text: '', ...(kind === 'quote' ? { variant: 'grafito' as const } : {}) })
   changed()
   renderEditor()
   ;(kind === 'quote' ? textInput : titleInput).focus()

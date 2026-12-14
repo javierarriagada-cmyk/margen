@@ -1,9 +1,18 @@
 @font-face { font-family: Lora; src: url(fonts/lora-latin-400-normal.woff2) format('woff2'); font-weight: 400; }
 @font-face { font-family: Lora; src: url(fonts/lora-latin-400-italic.woff2) format('woff2'); font-style: italic; font-weight: 400; }
 @font-face { font-family: Inter; src: url(fonts/inter-latin-400-normal.woff2) format('woff2'); font-weight: 400; }
+@font-face { font-family: Inter; src: url(fonts/inter-latin-500-normal.woff2) format('woff2'); font-weight: 500; }
 @font-face { font-family: Inter; src: url(fonts/inter-latin-600-normal.woff2) format('woff2'); font-weight: 600; }
+@font-face { font-family: 'Cormorant Garamond'; src: url(fonts/cormorant-garamond-latin-500-normal.woff2) format('woff2'); font-weight: 500; }
+@font-face { font-family: 'Cormorant Garamond'; src: url(fonts/cormorant-garamond-latin-500-italic.woff2) format('woff2'); font-style: italic; font-weight: 500; }
+@font-face { font-family: 'Cormorant Garamond'; src: url(fonts/cormorant-garamond-latin-600-italic.woff2) format('woff2'); font-style: italic; font-weight: 600; }
 
-:root { --graphite: #202120; --ivory: #f3e9d8; --ochre: #c5a679; }
+:root {
+  --graphite: #202120; --ivory: #f3e9d8; --ochre: #c5a679;
+  /* Colores de las variantes de cita, como canales RGB para combinarlos con --fondo-alpha y --letra-alpha. */
+  --q-grafito: 32 33 32; --q-marfil: 243 233 216; --q-ocre: 197 166 121; --q-ocre-claro: 227 201 158;
+  --q-tinta: 32 28 24; --q-ocre-tinta: 122 90 48; --q-sombra: 14 13 12;
+}
 *, *::before, *::after { box-sizing: border-box; }
 .overlay { margin: 0; overflow: hidden; background: transparent; }
 .stage { container: frame / size; position: relative; }
@@ -106,3 +115,150 @@
 .card-audio progress { flex: 1; min-width: 0; appearance: none; height: max(1px, .16cqw); border: 0; }
 .card-audio progress::-webkit-progress-bar { background: rgb(197 166 121 / .27); }
 .card-audio progress::-webkit-progress-value { background: var(--ochre); }
+
+/* ---------- Citas: cinco variantes (estudios/diseno-tarjetas/ESTUDIO.md) ----------
+   Transparencia en dos variables separadas: --fondo-alpha (panel, papel, halo, velo o banda) y --letra-alpha.
+   La tarjeta nunca usa `opacity` para su transparencia. El fondo puede salir de la caja (halo, velo, banda),
+   así que la caja deja ver lo que sobresale y .quote-body es la que recorta y mide el desborde. */
+.card.card--quote {
+  --fondo-alpha: .72; --letra-alpha: 1;
+  max-height: none; overflow: visible; isolation: isolate;
+  padding: 0; border: 0; background: none; box-shadow: none;
+  color: rgb(var(--q-marfil) / var(--letra-alpha));
+  font: 400 calc(1.15 * var(--type-unit)) / 1.55 Inter, sans-serif;
+}
+.card--quote:not(.card--positioned) { position: relative; }
+.card--quote .quote-body { max-height: 84cqh; overflow: hidden; }
+.card--quote .card-title { margin: 0; white-space: pre-wrap; color: rgb(var(--q-marfil) / var(--letra-alpha)); }
+.quote-line { display: block; padding-inline-start: .9em; text-indent: -.9em; } /* sangría francesa */
+.quote-word { display: inline-block; max-width: 100%; text-indent: 0; }
+.card--quote .card-detail {
+  display: block; margin: 0; white-space: normal;
+  font: 500 calc(.78 * var(--type-unit)) / 1.3 Inter, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+}
+.q-decor { position: absolute; z-index: -1; pointer-events: none; }
+.q-regla { display: block; background: rgb(var(--q-ocre)); }
+
+/* Grafito: panel grafito con filete ocre a la izquierda. */
+.card.q-grafito {
+  overflow: hidden;
+  padding: calc(2.3 * var(--unit)) calc(2.6 * var(--unit)) calc(2.4 * var(--unit)) calc(2.9 * var(--unit));
+  background: rgb(var(--q-grafito) / var(--fondo-alpha));
+  box-shadow: 0 .4cqw 2cqw rgb(0 0 0 / calc(var(--fondo-alpha) * .25));
+}
+.q-grafito .quote-body { max-height: calc(84cqh - 4.7 * var(--unit)); }
+.q-filete { left: 0; top: 0; bottom: 0; width: .21cqw; background: rgb(var(--q-ocre)); transform-origin: top; z-index: 0; }
+.q-grafito .card-title { font: italic 400 calc(2.05 * var(--type-unit)) / 1.42 Lora, Georgia, serif; }
+.card--quote.q-grafito .card-detail { margin-top: calc(1.35 * var(--unit)); color: rgb(var(--q-ocre) / var(--letra-alpha)); }
+.q-grafito .card-detail::before { content: ''; display: inline-block; width: calc(2.2 * var(--unit)); height: 1px; margin-right: .8em; vertical-align: middle; background: currentColor; }
+
+/* Verso: sin panel, letra grande de Cormorant sobre un halo difuso. */
+.card.q-verso:not(.card--positioned) { margin-inline-start: 1cqw; }
+.q-halo {
+  inset: calc(-5 * var(--unit)) calc(-7 * var(--unit)) calc(-5 * var(--unit)) calc(-6 * var(--unit));
+  background: radial-gradient(ellipse farthest-side, rgb(var(--q-sombra) / var(--fondo-alpha)) 0%,
+    rgb(var(--q-sombra) / calc(var(--fondo-alpha) * .85)) 30%, rgb(var(--q-sombra) / calc(var(--fondo-alpha) * .55)) 55%,
+    rgb(var(--q-sombra) / calc(var(--fondo-alpha) * .22)) 78%, rgb(var(--q-sombra) / calc(var(--fondo-alpha) * .06)) 92%, transparent 100%);
+}
+.q-verso .q-regla { width: calc(4 * var(--unit)); height: .16cqw; margin-bottom: calc(1.4 * var(--unit)); transform-origin: left; }
+.q-verso .card-title {
+  font: italic 500 calc(3.4 * var(--type-unit)) / 1.1 'Cormorant Garamond', Georgia, serif; text-wrap: balance;
+  text-shadow: 0 0 .5em rgb(0 0 0 / .55), 0 0 .16em rgb(0 0 0 / .5), 0 .03em .08em rgb(0 0 0 / .7);
+}
+.card--quote.q-verso .card-detail { margin-top: calc(1.4 * var(--unit)); }
+
+/* Página: papel marfil con grano, tinta oscura. */
+.card.q-pagina {
+  overflow: hidden;
+  padding: calc(2.4 * var(--unit)) calc(2.6 * var(--unit)) calc(2.3 * var(--unit));
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .17 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"),
+    rgb(var(--q-marfil) / var(--fondo-alpha));
+  border-radius: 2px;
+  box-shadow: 0 .5cqw 2.4cqw rgb(0 0 0 / calc(var(--fondo-alpha) * .3));
+}
+.q-pagina .quote-body { max-height: calc(84cqh - 4.7 * var(--unit)); }
+.q-pagina .card-title { font: 400 calc(1.72 * var(--type-unit)) / 1.56 Lora, Georgia, serif; color: rgb(var(--q-tinta) / var(--letra-alpha)); }
+.card--quote.q-pagina .card-detail {
+  margin-top: calc(1.3 * var(--unit)); padding-top: calc(1 * var(--unit));
+  border-top: 1px solid rgb(var(--q-ocre-tinta) / .45); color: rgb(var(--q-ocre-tinta) / var(--letra-alpha));
+}
+.q-pagina .quote-highlight { --highlight-ink: #7a5a30; --highlight-fill: rgb(122 90 48 / .18); }
+
+/* Epígrafe: abajo a la izquierda, la fuente primero, sobre un velo desde la esquina. */
+.card.q-epigrafe { align-self: flex-end; margin-block-end: 9cqh; }
+.q-velo {
+  left: -4cqw; bottom: -9cqh; width: 64cqw; height: 72cqh;
+  background: radial-gradient(ellipse 100% 100% at 0% 100%, rgb(var(--q-sombra) / var(--fondo-alpha)) 0%,
+    rgb(var(--q-sombra) / calc(var(--fondo-alpha) * .85)) 55%, rgb(var(--q-sombra) / calc(var(--fondo-alpha) * .35)) 80%, transparent 100%);
+}
+.card--quote.q-epigrafe .card-detail { margin-bottom: calc(.9 * var(--unit)); }
+.q-filete-autor { display: block; width: calc(3.2 * var(--unit)); height: .14cqw; margin-bottom: calc(1.1 * var(--unit)); background: rgb(var(--q-ocre)); transform-origin: left; }
+.q-epigrafe .card-title {
+  font: italic 400 calc(1.95 * var(--type-unit)) / 1.38 Lora, Georgia, serif;
+  text-shadow: 0 0 .45em rgb(0 0 0 / .5), 0 .03em .08em rgb(0 0 0 / .65);
+}
+
+/* Cierre: columna de alto completo sobre una banda que se desvanece hacia la derecha. */
+.card.q-cierre:not(.card--positioned) { margin-inline-start: -4cqw; }
+.card.q-cierre {
+  align-self: stretch;
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 0 calc(10 * var(--unit)) 0 5cqw;
+}
+.card.q-cierre.card--positioned { inset-block-start: 0; height: 100%; translate: none; }
+.q-cierre .quote-body { max-height: 92cqh; }
+.q-banda { inset: 0; background: linear-gradient(90deg, rgb(18 18 17 / var(--fondo-alpha)) 0%, rgb(18 18 17 / var(--fondo-alpha)) 58%, transparent 100%); }
+.q-cierre .q-regla { width: .16cqw; height: calc(5 * var(--unit)); margin-bottom: calc(1.6 * var(--unit)); transform-origin: top; }
+.q-cierre .card-title { font: italic 600 calc(4 * var(--type-unit)) / 1.06 'Cormorant Garamond', Georgia, serif; text-wrap: balance; }
+.q-cierre.es-larga .card-title { font-size: calc(2.7 * var(--type-unit)); line-height: 1.16; }
+.card--quote.q-cierre .card-detail { margin-top: calc(1.6 * var(--unit)); color: rgb(var(--q-ocre) / var(--letra-alpha)); }
+
+/* Sin panel, la letra y lo chico se leen sobre la cámara con sombra. Recortar con overflow cortaría esas sombras
+   en el borde, así que el cuerpo gana un margen para ellas. */
+.q-verso .quote-body, .q-epigrafe .quote-body, .q-cierre .quote-body { margin: -1cqw; padding: 1cqw; }
+.q-verso .card-detail, .q-epigrafe .card-detail {
+  color: rgb(var(--q-ocre-claro) / var(--letra-alpha)); text-shadow: 0 0 .5em rgb(0 0 0 / .7), 0 1px 2px rgb(0 0 0 / .7);
+}
+.q-cierre .card-detail { text-shadow: 0 0 .5em rgb(0 0 0 / .7), 0 1px 2px rgb(0 0 0 / .7); }
+/* Con el fondo bajo 40 % la letra recibe el halo de tres sombras del estudio. */
+.card--quote.con-halo .card-title, .card--quote.con-halo .card-detail, .card--quote.con-halo .card-audio {
+  text-shadow: 0 .03em .08em rgb(0 0 0 / .8), 0 0 .25em rgb(0 0 0 / .6), 0 0 .7em rgb(0 0 0 / .45);
+}
+
+/* Reproductor del extracto, diseñado para cada variante. Entra después de la atribución. */
+.card--quote .card-audio {
+  margin-top: calc(1.3 * var(--unit)); padding-top: calc(.95 * var(--unit));
+  font-size: calc(.85 * var(--unit)); gap: calc(.8 * var(--unit));
+}
+.card--quote .card-speaker { width: max(2.9 * var(--unit), 25px); height: max(2.9 * var(--unit), 25px); }
+.q-grafito .card-audio { border-top-color: rgb(var(--q-ocre) / .45); color: rgb(var(--q-ocre) / var(--letra-alpha)); }
+.q-pagina .card-audio { border-top-color: rgb(var(--q-ocre-tinta) / .35); color: rgb(var(--q-ocre-tinta) / var(--letra-alpha)); }
+.q-pagina .card-detail + .card-audio { margin-top: calc(1 * var(--unit)); padding-top: 0; border-top: 0; }
+.q-pagina .card-speaker { color: rgb(var(--q-tinta)); background: transparent; border-color: rgb(var(--q-ocre-tinta)); }
+.q-pagina .card-speaker:hover, .q-pagina .card-speaker[aria-pressed=true] { color: rgb(var(--q-marfil)); background: rgb(var(--q-ocre-tinta)); }
+.q-pagina .card-speaker:focus-visible { outline-color: rgb(var(--q-tinta)); }
+.q-pagina .card-audio progress::-webkit-progress-bar { background: rgb(var(--q-ocre-tinta) / .25); }
+.q-pagina .card-audio progress::-webkit-progress-value { background: rgb(var(--q-ocre-tinta)); }
+/* Verso, Epígrafe y Cierre: sin caja, en ocre claro y con la sombra de la atribución. */
+.q-verso .card-audio, .q-epigrafe .card-audio, .q-cierre .card-audio {
+  max-width: calc(24 * var(--unit)); margin-top: calc(1.2 * var(--unit)); padding-top: 0; border-top: 0;
+  color: rgb(var(--q-ocre-claro) / var(--letra-alpha)); text-shadow: 0 0 .5em rgb(0 0 0 / .7), 0 1px 2px rgb(0 0 0 / .7);
+}
+.q-verso .card-speaker, .q-epigrafe .card-speaker, .q-cierre .card-speaker {
+  color: rgb(var(--q-ocre-claro)); background: rgb(var(--q-sombra) / .28); border-color: rgb(var(--q-ocre-claro) / .85);
+  box-shadow: 0 0 .9em rgb(0 0 0 / .45), 0 1px 2px rgb(0 0 0 / .55);
+}
+.q-verso .card-speaker svg, .q-epigrafe .card-speaker svg, .q-cierre .card-speaker svg { filter: drop-shadow(0 1px 1px rgb(0 0 0 / .6)); }
+.q-verso .card-speaker:hover, .q-verso .card-speaker[aria-pressed=true],
+.q-epigrafe .card-speaker:hover, .q-epigrafe .card-speaker[aria-pressed=true],
+.q-cierre .card-speaker:hover, .q-cierre .card-speaker[aria-pressed=true] { color: rgb(var(--q-grafito)); background: rgb(var(--q-ocre-claro)); }
+.q-verso .card-audio progress, .q-epigrafe .card-audio progress, .q-cierre .card-audio progress { box-shadow: 0 1px 2px rgb(0 0 0 / .6); }
+.q-verso .card-audio progress::-webkit-progress-bar, .q-epigrafe .card-audio progress::-webkit-progress-bar,
+.q-cierre .card-audio progress::-webkit-progress-bar { background: rgb(var(--q-ocre-claro) / .3); }
+.q-verso .card-audio progress::-webkit-progress-value, .q-epigrafe .card-audio progress::-webkit-progress-value,
+.q-cierre .card-audio progress::-webkit-progress-value { background: rgb(var(--q-ocre-claro)); }
+
+/* Cambio entre dos citas de la misma variante: el panel compartido se estira y la letra cambia encima. */
+.card.card--quote.quote-transition-content { background: none; box-shadow: none; }
+.quote-transition-content .q-filete { visibility: hidden; }

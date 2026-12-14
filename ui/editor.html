@@ -52,9 +52,17 @@
           <p id="quote-highlight-help">Selecciona las palabras en el cuadro de la cita para activar este botón.</p>
         </div>
       </div>
+      <div id="variant-field" class="field" hidden>
+        <label for="variant">Variante</label>
+        <select id="variant"><option value="grafito">Grafito</option><option value="verso">Verso</option><option value="pagina">Página</option><option value="epigrafe">Epígrafe</option><option value="cierre">Cierre</option></select>
+      </div>
       <div class="slider-label"><label for="card-opacity">Opacidad del fondo de esta tarjeta</label><output id="card-opacity-value" for="card-opacity"></output></div>
       <input id="card-opacity" type="range" min="30" max="100" value="78">
       <button id="inherit-opacity" type="button" class="button small" hidden>Usar la opacidad del episodio</button>
+      <div id="text-opacity-field" hidden>
+        <div class="slider-label"><label for="text-opacity">Opacidad de la letra</label><output id="text-opacity-value" for="text-opacity"></output></div>
+        <input id="text-opacity" type="range" min="30" max="100" value="100">
+      </div>
       <div id="entrance-effect-field" class="field">
         <label for="entrance-effect">Efecto de entrada</label>
         <div class="action-row">

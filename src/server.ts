@@ -19,7 +19,11 @@ const staticFiles: Record<string, [string, string]> = {
   '/ui/fonts/lora-latin-400-normal.woff2': ['ui/fonts/lora-latin-400-normal.woff2', 'font/woff2'],
   '/ui/fonts/lora-latin-400-italic.woff2': ['ui/fonts/lora-latin-400-italic.woff2', 'font/woff2'],
   '/ui/fonts/inter-latin-400-normal.woff2': ['ui/fonts/inter-latin-400-normal.woff2', 'font/woff2'],
+  '/ui/fonts/inter-latin-500-normal.woff2': ['ui/fonts/inter-latin-500-normal.woff2', 'font/woff2'],
   '/ui/fonts/inter-latin-600-normal.woff2': ['ui/fonts/inter-latin-600-normal.woff2', 'font/woff2'],
+  '/ui/fonts/cormorant-garamond-latin-500-normal.woff2': ['ui/fonts/cormorant-garamond-latin-500-normal.woff2', 'font/woff2'],
+  '/ui/fonts/cormorant-garamond-latin-500-italic.woff2': ['ui/fonts/cormorant-garamond-latin-500-italic.woff2', 'font/woff2'],
+  '/ui/fonts/cormorant-garamond-latin-600-italic.woff2': ['ui/fonts/cormorant-garamond-latin-600-italic.woff2', 'font/woff2'],
 }
 const reports = new Set(['playing', 'paused', 'ended', 'error'])
 

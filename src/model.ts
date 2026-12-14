@@ -2,6 +2,14 @@ export const kinds = {
   cover: 'Portada', quote: 'Cita', concept: 'Concepto', question: 'Pregunta', image: 'Imagen', video: 'Video', farewell: 'Despedida',
 } as const
 export const entranceEffects = { fade: 'Fundido', rise: 'Ascenso suave', reveal: 'Revelado lateral', editorial: 'Título por capas', gallery: 'Apertura de galería' } as const
+// Variantes de la tarjeta de cita (estudios/diseno-tarjetas/ESTUDIO.md). Una cita sin variante se dibuja como Grafito.
+export const quoteVariants = { grafito: 'Grafito', verso: 'Verso', pagina: 'Página', epigrafe: 'Epígrafe', cierre: 'Cierre' } as const
+export type QuoteVariant = keyof typeof quoteVariants
+// Opacidad del fondo (panel, halo, papel, velo o banda) cuando la cita no tiene una propia.
+export const variantOpacity: Readonly<Record<QuoteVariant, number>> = Object.freeze({ grafito: 72, verso: 50, pagina: 80, epigrafe: 74, cierre: 80 })
+// Ancho de cada variante en cqw con el ancho predeterminado del episodio (36). Escala con ese ajuste.
+export const variantWidth: Readonly<Record<QuoteVariant, number>> = Object.freeze({ grafito: 34, verso: 37, pagina: 33, epigrafe: 40, cierre: 46 })
+export const textOpacityRange = { min: 0, max: 100 } as const
 export type PhotoFocus = 'left' | 'center' | 'right' | 'top' | 'bottom'
 
 export type Kind = keyof typeof kinds
@@ -20,10 +28,20 @@ export type Card = {
   highlightMode?: 'underline' | 'expand';
   photoFocus?: PhotoFocus;
   opacity?: number;
+  variant?: QuoteVariant;
+  textOpacity?: number;
 }
 export function validHighlight(text: string, range: QuoteHighlight | undefined): range is QuoteHighlight {
   return !!range && Number.isInteger(range.start) && Number.isInteger(range.end) &&
     range.start >= 0 && range.end > range.start && range.end <= text.length && !!text.slice(range.start, range.end).trim()
+}
+export function quoteVariant(card: Card): QuoteVariant { return card.variant && Object.hasOwn(quoteVariants, card.variant) ? card.variant : 'grafito' }
+export function quoteWidth(variant: QuoteVariant, size: number) {
+  return Math.round(Math.min(layoutWidth.max, Math.max(layoutWidth.min, variantWidth[variant] * size / 36)) * 100) / 100
+}
+// Opacidad del fondo de una tarjeta: la propia, o la de su variante si es una cita, o la del episodio.
+export function cardOpacity(card: Card, appearance: Appearance) {
+  return card.opacity ?? (card.kind === 'quote' ? variantOpacity[quoteVariant(card)] : appearance.opacity)
 }
 export function entranceEffect(card: Card): EntranceEffect { return card.entranceEffect ?? card.coverEffect ?? 'fade' }
 export function companionCard(card: Card, appearance: Appearance): Card {
