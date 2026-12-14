@@ -18,6 +18,8 @@ let playback: Playback | null = null
 let token = ''
 let command = 0
 let visible = true
+// Al conectarse (recargar la Fuente de navegador de OBS, cambiar de escena) la tarjeta aparece ya entrada.
+let reconnecting = true
 
 function report(state: AudioState) {
   if (playingView?.speaker) setSpeakerPlaying(playingView.speaker, state === 'playing', playback === 'video')
@@ -59,7 +61,7 @@ function setCompanion(shown: boolean, animated = true) {
   bindSpeaker(linkedView, 'video', stage.revision)
 }
 
-function setStage(next: Stage | null) {
+function setStage(next: Stage | null, animated = true) {
   clearAudio()
   const fadePrevious = !stage?.hidden
   if (!fadePrevious) clearCard(primary, false)
@@ -69,10 +71,10 @@ function setStage(next: Stage | null) {
   if (next) {
     setCardVisibility(output, !next.hidden, false)
     view = showCard(primary, next.card, next.appearance, {
-      imageUrl: next.imageUrl, videoUrl: next.videoUrl, highlighted: next.highlighted,
+      imageUrl: next.imageUrl, videoUrl: next.videoUrl, highlighted: next.highlighted, animated,
     })
     bindSpeaker(view, view.video ? 'video' : 'audio', next.revision)
-    if (next.companionVisible) setCompanion(true)
+    if (next.companionVisible) setCompanion(true, animated)
   } else {
     clearCard(primary)
     view = null
@@ -121,8 +123,14 @@ async function cue(event: Extract<OverlayMessage, { type: 'cue' }>) {
 
 source.onmessage = (message) => {
   const event = JSON.parse(message.data) as OverlayEvent
-  if (event.type === 'connection') token = event.token
-  if (event.type === 'stage') setStage(event.stage)
+  if (event.type === 'connection') {
+    token = event.token
+    reconnecting = true
+  }
+  if (event.type === 'stage') {
+    setStage(event.stage, !reconnecting)
+    reconnecting = false
+  }
   if (event.type === 'visibility' && stage?.revision === event.revision) {
     stage.hidden = event.hidden
     setCardVisibility(output, !event.hidden)

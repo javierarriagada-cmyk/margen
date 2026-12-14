@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, basename, dirname, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { audioTypes, entranceEffects, imageTypes, kinds, layoutWidth, maxClipBytes, textSizeRange, validHighlight, videoTypes } from './model.js'
+import { audioTypes, entranceEffects, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
 import type { AudioAsset, Episode, EpisodeSummary, ImageAsset, MediaAsset, VideoAsset } from './model.js'
 
 const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
@@ -52,6 +52,14 @@ function validate(episode: Episode) {
     seen.add(card.id)
     if (card.opacity !== undefined && (!Number.isInteger(card.opacity) || card.opacity < 30 || card.opacity > 100)) {
       throw new Error('La opacidad de la tarjeta está fuera de rango.')
+    }
+    // La variante solo dibuja citas; en otras tarjetas se ignora, pero tiene que ser una de las cinco.
+    if (card.variant !== undefined && (typeof card.variant !== 'string' || !Object.hasOwn(quoteVariants, card.variant))) {
+      throw new Error('La variante de la cita no es válida.')
+    }
+    if (card.textOpacity !== undefined && (!Number.isInteger(card.textOpacity) ||
+      card.textOpacity < textOpacityRange.min || card.textOpacity > textOpacityRange.max)) {
+      throw new Error('La opacidad de la letra está fuera de rango.')
     }
     if (card.highlightMode !== undefined && (card.kind !== 'quote' || !['underline', 'expand'].includes(card.highlightMode))) {
       throw new Error('El efecto de la frase no es válido.')

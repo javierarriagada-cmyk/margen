@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { buildScript } from '../dist/script-import.js'
 import { esRojo, scriptFragments } from '../dist/script-html.js'
+import { asignarVariantes } from '../dist/variants.js'
 
 // Atajos para armar a mano lo que entregaría el recorrido del HTML.
 const negro = (texto, finDeParrafo = true) => ({ texto, rojo: false, titulo: false, finDeParrafo })
@@ -123,5 +124,7 @@ test('the real Google Docs clipboard sample becomes the expected episode', { ski
     { texto: 'Si no hay pa\' comer no como si me enfermo no hago caso', repetida: false },
   ])
   for (const cita of guion.citas) assert.doesNotMatch(cita.texto, /Gracias|Larralde|Brecht/)
+  assert.deepEqual(asignarVariantes(guion.citas).map((asignada) => asignada.variante),
+    ['epigrafe', 'pagina', 'verso', 'pagina', 'verso', 'grafito', 'cierre'])
   assert.deepEqual(guion.avisos, [])
 })

@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+  Variantes de cita dibujadas por Margen: usa tal cual dist/card.js y dist/ui/card.css (correr `npm run build` antes).
+  Parámetros:
+    v=grafito|verso|pagina|epigrafe|cierre   cita=corta|larga   fondo=clara|oscura
+    opacidad=30..100   opacidad propia del fondo (sin ella, la de la variante)
+    letra=0..100       opacidad de la letra
+    audio=0            sin reproductor (por defecto la cita lleva audio, como casi todas las de Javier)
+    efecto=entrada|salida|cambio   congela las animaciones; captura.cjs mueve el tiempo con window.ir
+    v2=…               variante de la segunda cita en efecto=cambio
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/dist/ui/card.css">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  #camara { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  .stage { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  #reloj { position: absolute; right: 18px; bottom: 14px; z-index: 9; font: 600 22px/1 Inter, sans-serif;
+    color: #fff; background: rgb(0 0 0 / .55); padding: 6px 10px; border-radius: 4px; }
+  #reloj:empty { display: none; }
+</style>
+</head>
+<body class="overlay">
+<img id="camara" alt="">
+<main class="stage"><div id="output" class="stage-output"><div id="primary" class="stage-plane"></div></div></main>
+<div id="reloj"></div>
+<script type="module">
+import { clearCard, showCard } from '/dist/card.js'
+import { citas, params, ponerFondo, congelar } from '../maquetas/comun.js'
+
+const appearance = { size: 36, opacity: 78 }  // valores de un episodio nuevo (src/store.ts)
+const primary = document.getElementById('primary')
+const efecto = params.get('efecto') ?? ''
+const tarjeta = (variant, cita) => {
+  const card = { id: crypto.randomUUID(), kind: 'quote', title: cita.autor, text: cita.texto, variant }
+  if (params.get('audio') !== '0') card.audio = { id: crypto.randomUUID(), name: 'extracto.wav', extension: 'wav' }
+  if (params.has('opacidad')) card.opacity = Number(params.get('opacidad'))
+  if (params.has('letra')) card.textOpacity = Number(params.get('letra'))
+  return card
+}
+await ponerFondo(params.get('fondo') ?? 'oscura')
+await Promise.all(['400 20px Lora', 'italic 400 20px Lora', '400 20px Inter', '500 20px Inter', '600 20px Inter',
+  'italic 500 20px "Cormorant Garamond"', 'italic 600 20px "Cormorant Garamond"'].map(f => document.fonts.load(f, 'áé«»')))
+await document.fonts.ready
+
+const nombre = params.get('cita') ?? 'corta'
+const card = tarjeta(params.get('v') ?? 'grafito', citas[nombre])
+// Un extracto a medio sonar, para ver la barra y el tiempo como durante la grabación.
+const enCurso = (view) => {
+  if (view.progress) view.progress.value = .38
+  if (view.time) view.time.textContent = '0:12'
+}
+if (efecto === 'entrada') {
+  enCurso(showCard(primary, card, appearance, { animated: true }))
+} else if (efecto === 'salida') {
+  enCurso(showCard(primary, card, appearance, { animated: false }))
+  clearCard(primary, true)
+} else if (efecto === 'cambio') {
+  enCurso(showCard(primary, card, appearance, { animated: false }))
+  const otra = tarjeta(params.get('v2') ?? card.variant, citas[nombre === 'corta' ? 'larga' : 'corta'])
+  enCurso(showCard(primary, otra, appearance, { animated: true }))
+} else {
+  enCurso(showCard(primary, card, appearance, { animated: false }))
+}
+if (efecto) congelar()
+window.listo = true
+</script>
+</body>
+</html>
