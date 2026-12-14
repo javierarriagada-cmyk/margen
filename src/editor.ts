@@ -3,6 +3,9 @@ import type { CardView } from './card.js'
 import { audioTypes, companionCard, entranceEffect, kinds, textSizeRange } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
 import { enablePreviewLayout } from './preview-layout.js'
+import { buildScript } from './script-import.js'
+import type { GuionImportado } from './script-import.js'
+import { scriptFragments } from './script-html.js'
 import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo } from './model.js'
 
 declare global { interface Window { margen: MargenApi } }
@@ -544,6 +547,87 @@ function loadEditorEpisode(next: Episode, id = '') {
   renderEditor()
 }
 
+const missingScript = 'No encontré texto en rojo en lo que copiaste. Copia el guion desde Google Docs con Ctrl+A y Ctrl+C.'
+
+// Muestra lo que se detectó antes de crear nada: la interpretación del guion puede fallar
+// en un caso raro y es más fácil desmarcar una cita aquí que borrar tarjetas después.
+// Devuelve los textos marcados, en orden, o null si se cancela.
+function reviewScript(script: GuionImportado): Promise<string[] | null> {
+  const dialog = get<HTMLDialogElement>('script-review')
+  const create = button('script-create')
+  get('script-title').textContent = script.titulo || 'Sin título'
+  const boxes: HTMLInputElement[] = []
+  get('script-quotes').replaceChildren(...script.citas.map((cita) => {
+    const row = document.createElement('li')
+    const label = document.createElement('label')
+    const box = document.createElement('input')
+    const text = document.createElement('span')
+    box.type = 'checkbox'
+    // Las repetidas parten desmarcadas porque casi siempre son el verso que se vuelve a citar
+    // para comentarlo; quedan a la vista por si Javier sí quiere esa tarjeta.
+    box.checked = !cita.repetida
+    text.textContent = cita.texto
+    label.append(box, text)
+    if (cita.repetida) {
+      const tag = document.createElement('span')
+      tag.className = 'repeated'
+      tag.textContent = 'repetida'
+      label.append(tag)
+    }
+    boxes.push(box)
+    row.append(label)
+    return row
+  }))
+  const count = () => {
+    const marked = boxes.filter((box) => box.checked).length
+    get('script-count').textContent = `Citas · ${marked} de ${boxes.length} marcadas`
+    create.disabled = marked === 0
+  }
+  for (const box of boxes) box.addEventListener('change', count)
+  count()
+  get('script-notes').replaceChildren(...script.avisos.map((aviso) => {
+    const item = document.createElement('li')
+    item.textContent = aviso
+    return item
+  }))
+  get('script-notes-field').hidden = script.avisos.length === 0
+  get('script-quotes').scrollTop = 0
+  dialog.returnValue = ''
+  dialog.showModal()
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'create' ? script.citas.filter((_, index) => boxes[index].checked).map((cita) => cita.texto) : null)
+    }, { once: true })
+  })
+}
+
+async function pasteScript() {
+  const html = await api.readScript()
+  const fragments = html ? scriptFragments(html, new DOMParser()) : []
+  const script = buildScript(fragments)
+  if (!script.citas.length) {
+    notice(missingScript, true)
+    return
+  }
+  // Se pregunta después de leer el portapapeles para no pedir una confirmación inútil
+  // cuando lo copiado no trae un guion.
+  if (dirty && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos y armar un episodio con el guion?')) return
+  const texts = await reviewScript(script)
+  if (!texts) return
+  const next = await api.create()
+  const [cover] = next.cards
+  const farewell = next.cards.at(-1)!
+  next.cards = [
+    { ...cover, title: script.titulo, text: '', entranceEffect: 'editorial' },
+    ...texts.map((text): Card => ({ id: crypto.randomUUID(), kind: 'quote', title: '', text })),
+    farewell,
+  ]
+  loadEditorEpisode(next)
+  // No se guarda solo: el episodio queda pendiente para que Javier lo revise antes.
+  changed()
+  notice(`Episodio armado con ${texts.length} ${texts.length === 1 ? 'cita' : 'citas'}. Revísalo y pulsa Guardar episodio para conservarlo.`)
+}
+
 function move(offset: number) {
   const next = selected + offset
   if (next < 1 || next >= episode.cards.length - 1) return
@@ -641,6 +725,7 @@ for (const slider of [size, opacity]) slider.addEventListener('input', () => {
 
 episodes.addEventListener('change', () => { void run(() => switchEpisode(episodes.value)) })
 action('new', () => switchEpisode(''))
+action('paste-script', pasteScript)
 action('delete-episode', async () => {
   const next = await api.create()
   if (!await api.deleteEpisode(episode.id, dirty)) return
