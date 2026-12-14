@@ -1,0 +1,94 @@
+export const kinds = {
+  cover: 'Portada', quote: 'Cita', concept: 'Concepto', question: 'Pregunta', image: 'Imagen', video: 'Video', farewell: 'Despedida',
+} as const
+export const entranceEffects = { fade: 'Fundido', rise: 'Ascenso suave', reveal: 'Revelado lateral', editorial: 'Título por capas', gallery: 'Apertura de galería' } as const
+export type PhotoFocus = 'left' | 'center' | 'right' | 'top' | 'bottom'
+
+export type Kind = keyof typeof kinds
+export type MiddleKind = Exclude<Kind, 'cover' | 'farewell'>
+export type MediaAsset = { id: string; name: string; extension: string }
+export type AudioAsset = MediaAsset
+export type ImageAsset = MediaAsset
+export type VideoAsset = MediaAsset
+export type EntranceEffect = keyof typeof entranceEffects
+export type CardLayout = { x: number; y: number; width: number; baseWidth: number }
+export type QuoteHighlight = { start: number; end: number }
+export type Card = {
+  id: string; kind: Kind; title: string; text: string; audio?: AudioAsset; image?: ImageAsset; video?: VideoAsset;
+  coverEffect?: EntranceEffect; entranceEffect?: EntranceEffect; layout?: CardLayout; videoLayout?: CardLayout; textSize?: number;
+  highlight?: QuoteHighlight;
+  highlightMode?: 'underline' | 'expand';
+  photoFocus?: PhotoFocus;
+  opacity?: number;
+}
+export function validHighlight(text: string, range: QuoteHighlight | undefined): range is QuoteHighlight {
+  return !!range && Number.isInteger(range.start) && Number.isInteger(range.end) &&
+    range.start >= 0 && range.end > range.start && range.end <= text.length && !!text.slice(range.start, range.end).trim()
+}
+export function entranceEffect(card: Card): EntranceEffect { return card.entranceEffect ?? card.coverEffect ?? 'fade' }
+export function companionCard(card: Card, appearance: Appearance): Card {
+  return { id: card.id, kind: 'video', title: '', text: '', video: card.video, opacity: card.opacity,
+    layout: card.videoLayout ?? { x: 4, y: 96, width: 27, baseWidth: appearance.size } }
+}
+export const layoutWidth = { min: 20, max: 65 } as const
+export const textSizeRange = { min: 70, max: 180, step: 10 } as const
+export type Appearance = { size: number; opacity: number; palette?: 'graphite' | 'paper' | 'night'; cameraOpening?: boolean }
+export type Episode = { version: 1; id: string; cards: Card[]; appearance: Appearance }
+export type EpisodeSummary = { id: string; title: string }
+export type AudioState = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'
+export type Cue = 'play' | 'pause'
+export type Playback = 'audio' | 'video'
+export type Action = 'next' | 'previous' | 'audio' | 'quote-audio' | 'visibility' | 'highlight'
+export type Stage = {
+  card: Card; appearance: Appearance; audioUrl: string | null; imageUrl: string | null;
+  videoUrl: string | null; revision: number; hidden: boolean; companionVisible: boolean; highlighted: boolean;
+}
+export type SessionInfo = {
+  active: boolean; url: string | null; serverError: string | null; connected: boolean;
+  index: number; total: number; stage: Stage | null; audio: AudioState; playback: Playback | null; conflicts: string[];
+}
+export type OverlayMessage =
+  | { type: 'stage'; stage: Stage | null }
+  | { type: 'visibility'; revision: number; hidden: boolean }
+  | { type: 'companion'; revision: number; shown: boolean }
+  | { type: 'highlight'; revision: number; shown: boolean }
+  | { type: 'cue'; revision: number; command: number; cue: Cue; playback: Playback }
+export type AudioCue = Extract<OverlayMessage, { type: 'cue' }>
+export type RemoteAddress = { name: string; address: string }
+export type RemotePairing = { address: string; code: string }
+
+export interface MargenApi {
+  create(): Promise<Episode>
+  list(): Promise<EpisodeSummary[]>
+  open(id: string): Promise<Episode>
+  save(episode: Episode): Promise<void>
+  deleteEpisode(id: string, dirty: boolean): Promise<boolean>
+  importAudio(id: string): Promise<AudioAsset | null>
+  importImage(id: string): Promise<ImageAsset | null>
+  importVideo(id: string): Promise<VideoAsset | null>
+  readAudio(id: string, asset: AudioAsset): Promise<Uint8Array>
+  saveClip(id: string, bytes: ArrayBuffer): Promise<AudioAsset>
+  paste(): Promise<void>
+  start(episode: Episode): Promise<void>
+  stop(): Promise<void>
+  act(action: Action): Promise<void>
+  session(): Promise<SessionInfo>
+  onSession(callback: (info: SessionInfo) => void): void
+  onLocalAudio(callback: (cue: AudioCue) => void): void
+  reportLocalAudio(cue: AudioCue, state: AudioState): Promise<void>
+  copyUrl(): Promise<void>
+  remoteAddresses(): Promise<RemoteAddress[]>
+  startRemote(address: string): Promise<RemotePairing>
+  stopRemote(): Promise<void>
+}
+
+export const audioTypes: Readonly<Record<string, string>> = Object.freeze({
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg',
+  flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', webm: 'audio/webm',
+})
+export const imageTypes: Readonly<Record<string, string>> = Object.freeze({
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+})
+export const videoTypes: Readonly<Record<string, string>> = Object.freeze({ mp4: 'video/mp4', webm: 'video/webm' })
+
+export const maxClipBytes = 128 * 1024 * 1024

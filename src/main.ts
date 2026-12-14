@@ -1,0 +1,210 @@
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, net, protocol, shell } from 'electron'
+import type { IpcMainInvokeEvent } from 'electron'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { join } from 'node:path'
+import { audioTypes, imageTypes, videoTypes } from './model.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Episode } from './model.js'
+import { EpisodeStore, newEpisode } from './store.js'
+import { Recording } from './session.js'
+import { OverlayServer } from './server.js'
+import { localAddresses, RemoteControl } from './remote.js'
+
+const directory = fileURLToPath(new URL('.', import.meta.url))
+const editorUrl = 'margen://editor/ui/editor.html'
+const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model)\.js)$/
+const shortcuts: [string, string, Action][] = [
+  ['Left', '←', 'previous'],
+  ['Right', '→', 'next'],
+  ['Down', '↓', 'audio'],
+  ['Up', '↑', 'visibility'],
+]
+
+app.setName('Margen')
+protocol.registerSchemesAsPrivileged([{ scheme: 'margen', privileges: { standard: true, secure: true, stream: true } }])
+let window: BrowserWindow | undefined
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore()
+    window?.show()
+    window?.focus()
+  })
+  void app.whenReady().then(start).catch((error) => {
+    dialog.showErrorBox('Margen no pudo iniciarse', String(error.message ?? error))
+    app.quit()
+  })
+}
+
+async function start() {
+  const store = new EpisodeStore(join(app.getPath('userData'), 'episodios'))
+  protocol.handle('margen', (request) => {
+    const url = new URL(request.url)
+    if (url.host !== 'editor' || request.method !== 'GET') return new Response(null, { status: 404 })
+    const media = /^\/(images|videos)\/([a-f0-9-]{36})\/([a-f0-9-]{36})\.([a-z0-9]+)$/.exec(url.pathname)
+    if (media) {
+      try {
+        const [, kind, episodeId, id, extension] = media
+        const path = kind === 'videos' ? store.videoPath(episodeId, { id, extension }) : store.imagePath(episodeId, { id, extension })
+        const range = request.headers.get('range')
+        return net.fetch(pathToFileURL(path).href, { headers: range ? { Range: range } : undefined })
+          .catch(() => new Response(null, { status: 404 }))
+      } catch {
+        return new Response(null, { status: 404 })
+      }
+    }
+    if (!editorAssets.test(url.pathname)) {
+      return new Response(null, { status: 404 })
+    }
+    return net.fetch(pathToFileURL(join(directory, url.pathname.slice(1))).href)
+  })
+  const recording: Recording = new Recording((message) => {
+    if (message.type === 'cue' && !recording.connection) {
+      window?.webContents.send('session:changed', recording.info)
+      window?.webContents.send('session:local-audio', message)
+    } else server.broadcast(message)
+  }, () => {
+    if (window && !window.isDestroyed()) window.webContents.send('session:changed', recording.info)
+  })
+  const server = new OverlayServer(directory, recording, store)
+  const remote = new RemoteControl(recording)
+  try {
+    recording.url = await server.listen()
+  } catch {
+    recording.serverError = 'No se pudo abrir el puerto local 17378. Libera el puerto y vuelve a abrir Margen.'
+  }
+
+  window = new BrowserWindow({
+    width: 1350, height: 885, minWidth: 840, minHeight: 620, title: 'Margen',
+    backgroundColor: '#181918', autoHideMenuBar: true, show: false,
+    webPreferences: {
+      preload: join(directory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  })
+  const editor = window
+  editor.webContents.on('context-menu', (_event, { isEditable, editFlags, menuSourceType }) => {
+    if (!isEditable) return
+    Menu.buildFromTemplate([
+      { role: 'cut', label: 'Cortar', enabled: editFlags.canCut },
+      { role: 'copy', label: 'Copiar', enabled: editFlags.canCopy },
+      { role: 'paste', label: 'Pegar', enabled: editFlags.canPaste },
+      { type: 'separator' },
+      { role: 'selectAll', label: 'Seleccionar todo', enabled: editFlags.canSelectAll },
+    ]).popup({ window: editor, sourceType: menuSourceType })
+  })
+  editor.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  editor.webContents.on('will-navigate', (event) => event.preventDefault())
+  editor.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(contents === editor.webContents && permission === 'media' && details.isMainFrame &&
+      details.requestingUrl === editorUrl && 'mediaTypes' in details &&
+      details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio')
+  })
+  editor.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) => (
+    contents === editor.webContents && permission === 'media' && details.isMainFrame &&
+    details.requestingUrl === editorUrl && details.mediaType === 'audio'
+  ))
+  editor.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(editor, {
+      type: 'warning', title: 'Cambios sin guardar', message: 'Hay cambios o una toma de audio sin guardar.',
+      buttons: ['Seguir editando', 'Cerrar'], defaultId: 0, cancelId: 0,
+    })
+    if (choice === 1) event.preventDefault()
+  })
+
+  function handle<Args extends unknown[], Result>(channel: string, method: (...args: Args) => Result) {
+    ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: Args) => {
+      if (event.sender !== editor.webContents || event.senderFrame !== editor.webContents.mainFrame) {
+        throw new Error('Acceso no permitido.')
+      }
+      return method(...args)
+    })
+  }
+
+  handle('episodes:create', newEpisode)
+  handle('episodes:list', () => store.list())
+  handle('episodes:open', (id: string) => store.load(id))
+  handle('episodes:save', (episode: Episode) => store.save(episode))
+  handle('episodes:delete', async (id: string, dirty: boolean) => {
+    if (recording.info.active) throw new Error('Vuelve al editor para eliminar el episodio.')
+    const episode = await store.load(id)
+    const title = episode.cards[0].title.trim() || 'Episodio sin título'
+    const choice = await dialog.showMessageBox(editor, {
+      type: 'warning', title: 'Eliminar episodio', message: `¿Eliminar «${title}»?`,
+      detail: `El episodio y sus archivos locales se moverán a la Papelera de Windows.${dirty ? ' Los cambios sin guardar se descartarán.' : ''}`,
+      buttons: ['Cancelar', 'Mover a la Papelera'], defaultId: 0, cancelId: 0,
+    })
+    if (choice.response !== 1) return false
+    try { await store.trashEpisode(id, (path) => shell.trashItem(path)) } catch {
+      throw new Error('No se pudo mover el episodio a la Papelera de Windows.')
+    }
+    return true
+  })
+  handle('episodes:read-audio', (id: string, asset: AudioAsset) => store.readAudio(id, asset))
+  handle('episodes:save-clip', (id: string, bytes: ArrayBuffer) => store.saveClip(id, bytes))
+  handle('editor:paste', () => editor.webContents.paste())
+  handle('episodes:import', async (id: string) => {
+    const selected = await dialog.showOpenDialog(editor, {
+      title: 'Importar audio para la cita', properties: ['openFile'],
+      filters: [{ name: 'Archivos de audio', extensions: Object.keys(audioTypes) }],
+    })
+    return selected.canceled ? null : store.importAudio(id, selected.filePaths[0])
+  })
+  handle('episodes:import-image', async (id: string) => {
+    const selected = await dialog.showOpenDialog(editor, {
+      title: 'Importar imagen para la tarjeta', properties: ['openFile'],
+      filters: [{ name: 'Archivos de imagen', extensions: Object.keys(imageTypes) }],
+    })
+    return selected.canceled ? null : store.importImage(id, selected.filePaths[0])
+  })
+  handle('episodes:import-video', async (id: string) => {
+    const selected = await dialog.showOpenDialog(editor, {
+      title: 'Importar video para la tarjeta', properties: ['openFile'],
+      filters: [{ name: 'Archivos de video', extensions: Object.keys(videoTypes) }],
+    })
+    return selected.canceled ? null : store.importVideo(id, selected.filePaths[0])
+  })
+  handle('session:get', () => recording.info)
+  handle('remote:addresses', () => recording.info.active ? localAddresses() : [])
+  handle('remote:start', (address: string) => {
+    if (!recording.info.active) throw new Error('Activa el modo grabación para usar el control remoto.')
+    if (!localAddresses().some((item) => item.address === address)) throw new Error('Selecciona una dirección de red local disponible.')
+    return remote.start(address)
+  })
+  handle('remote:stop', () => remote.stop())
+  handle('session:copy', async () => { if (recording.url) await clipboard.writeText(recording.url) })
+  handle('session:act', (action: Action) => {
+    if (action === 'previous' || action === 'next' || action === 'audio' || action === 'quote-audio' ||
+      action === 'visibility' || action === 'highlight') recording.act(action)
+  })
+  handle('session:report-local-audio', (cue: AudioCue, state: AudioState) => {
+    if (state === 'playing' || state === 'paused' || state === 'ended' || state === 'error') {
+      recording.report(cue.revision, cue.command, state, true)
+    }
+  })
+  handle('session:start', async (episode: Episode) => {
+    if (!episode.cards?.[0]?.title.trim()) throw new Error('Escribe el título del episodio antes de grabar.')
+    await store.save(episode)
+    remote.stop()
+    globalShortcut.unregisterAll()
+    recording.conflicts = shortcuts.filter(([key, , action]) => !globalShortcut.register(key, () => recording.act(action)))
+      .map(([, label]) => label)
+    recording.start(episode)
+  })
+  handle('session:stop', () => {
+    remote.stop()
+    globalShortcut.unregisterAll()
+    recording.stop()
+  })
+
+  editor.once('ready-to-show', () => editor.show())
+  editor.on('closed', () => { window = undefined })
+  app.on('will-quit', () => {
+    remote.stop()
+    globalShortcut.unregisterAll()
+    recording.stop()
+    server.close()
+  })
+  app.on('window-all-closed', () => app.quit())
+  await editor.loadURL(editorUrl)
+}

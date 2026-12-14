@@ -1,0 +1,835 @@
+import { clearCard, positionCard, setCardVisibility, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
+import type { CardView } from './card.js'
+import { audioTypes, companionCard, entranceEffect, kinds, textSizeRange } from './model.js'
+import { setupAudioEditor } from './audio-editor.js'
+import { enablePreviewLayout } from './preview-layout.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo } from './model.js'
+
+declare global { interface Window { margen: MargenApi } }
+
+const api = window.margen
+const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const button = (id: string) => get<HTMLButtonElement>(id)
+const episodes = get<HTMLSelectElement>('episodes')
+const titleInput = get<HTMLInputElement>('title')
+const textInput = get<HTMLTextAreaElement>('text')
+const preview = get('preview')
+const previewOutput = get('preview-output')
+const previewPrimary = get('preview-primary')
+const previewCompanion = get('preview-companion')
+const size = get<HTMLInputElement>('size')
+const opacity = get<HTMLInputElement>('opacity')
+const cardOpacity = get<HTMLInputElement>('card-opacity')
+const remotePanel = get<HTMLDetailsElement>('remote-panel')
+const remoteAddress = get<HTMLSelectElement>('remote-address')
+let pairing: RemotePairing | null = null
+let episode: Episode
+let selected = 0
+let dirty = false
+let busy = false
+let audioLocked = false
+let session: SessionInfo | undefined
+let previewCard: HTMLElement | null = null
+let previewView: CardView | null = null
+let linkedView: CardView | null = null
+let attachedPreview: { audio: HTMLAudioElement; url: string } | null = null
+let previewLoading = false
+let localCue: AudioCue | null = null
+const removedAudio = new Map<string, AudioAsset>()
+
+const audioEditor = setupAudioEditor({
+  lock: (locked) => { audioLocked = locked; if (locked) stopAttachedPreview(); updateControls() },
+  remove: removeAssignedAudio,
+  use: async (bytes) => {
+    assignAudio(await api.saveClip(episode.id, bytes))
+    notice('Extracto asignado a la cita. Guarda el episodio para conservar el cambio.')
+  },
+})
+
+const fields: Record<Kind, [string, string]> = {
+  cover: ['Título', 'Subtítulo'], quote: ['Autor o fuente (opcional)', 'Texto de la cita'],
+  concept: ['Concepto', 'Desarrollo (opcional)'], question: ['Pregunta', 'Contexto (opcional)'],
+  image: ['Título (opcional)', 'Pie de imagen (opcional)'],
+  video: ['Título (opcional)', 'Pie de video (opcional)'],
+  farewell: ['Despedida', 'Mensaje (opcional)'],
+}
+const audioLabels: Record<AudioState, string> = {
+  idle: 'Listo para reproducir.', loading: 'Abriendo el extracto…', playing: 'Reproduciendo el extracto.',
+  paused: 'Audio en pausa.', ended: 'Extracto terminado. La cita sigue visible.', error: 'No se pudo reproducir. Verifica el archivo y que la fuente esté visible en OBS.',
+}
+
+function current() { return episode.cards[selected] }
+
+function notice(message = '', error = false) {
+  get('notice').textContent = message
+  get('notice').classList.toggle('error', error)
+}
+
+function selectedQuoteText() {
+  return textInput.value.slice(textInput.selectionStart, textInput.selectionEnd)
+}
+
+function updateHighlightControl() {
+  button('set-highlight').disabled = textInput.disabled || !selectedQuoteText().trim()
+}
+
+function updateControls() {
+  const active = session?.active ?? false
+  const editing = !active && !busy && !audioLocked
+  for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(
+    '#library button, #library select, #edit input, #edit textarea, #edit button, #edit select',
+  )) if (!control.closest('#audio-tools')) control.disabled = !editing
+  button('save').disabled = !editing || !dirty
+  button('start').disabled = !editing
+  button('stop').disabled = busy
+  button('up').disabled = !editing || selected <= 1
+  button('down').disabled = !editing || selected >= episode.cards.length - 2
+  button('previous').disabled = busy || !session || session.index === 0
+  button('next').disabled = busy || !session || session.index >= session.total - 1
+  const playable = session?.stage?.card
+  button('play').disabled = busy || !!session?.stage?.hidden || (!playable?.audio && !playable?.video)
+  button('play-quote-audio').disabled = button('play').disabled
+  button('toggle-visibility').disabled = busy || !session?.stage
+  button('toggle-highlight').disabled = busy || !playable?.highlight || !!session?.stage?.hidden
+  button('remote-start').disabled = busy || !active || !remoteAddress.value
+  button('remote-stop').disabled = busy || !pairing
+  remoteAddress.disabled = busy
+  updateHighlightControl()
+  button('delete-episode').disabled = !editing || episodes.value !== episode.id
+  previewOutput.classList.toggle('layout-enabled', editing)
+  if (previewCard?.hasAttribute('data-preview-movable')) previewCard.tabIndex = editing ? 0 : -1
+  if (linkedView?.node.hasAttribute('data-preview-movable')) linkedView.node.tabIndex = editing ? 0 : -1
+  get('layout-tools').hidden = active
+  button('reset-layout').disabled = !editing || !current().layout
+  const textSize = current().textSize ?? 100
+  get('text-size-tools').hidden = active
+  get('text-size-value').textContent = `${textSize} %`
+  button('text-smaller').disabled = !editing || textSize <= textSizeRange.min
+  button('text-larger').disabled = !editing || textSize >= textSizeRange.max
+  for (const view of [previewView, linkedView]) {
+    if (!view?.speaker) continue
+    view.speaker.disabled = active ? busy : !editing || previewLoading
+    const media = view.video ?? attachedPreview?.audio
+    const playing = active ? session?.playback === (view.video ? 'video' : 'audio') &&
+      (session?.audio === 'playing' || session?.audio === 'loading') : !!media && !media.paused
+    setSpeakerPlaying(view.speaker, playing, !!view.video)
+  }
+}
+
+function changed() {
+  dirty = true
+  notice('Cambios sin guardar.')
+  updateControls()
+}
+
+function assignAudio(asset: AudioAsset) {
+  const card = current()
+  card.audio = asset
+  removedAudio.delete(card.id)
+  changed()
+  renderEditor(false)
+}
+
+function removeAssignedAudio() {
+  const card = current()
+  if (!card.audio) return
+  removedAudio.set(card.id, card.audio)
+  delete card.audio
+  changed()
+  renderEditor(false)
+  notice('Audio eliminado de la cita. Guarda el episodio para conservar el cambio.')
+  button('undo-audio').focus()
+}
+
+function action(id: string, work: () => Promise<void>) {
+  button(id).addEventListener('click', () => { void run(work) })
+}
+
+async function run(work: () => Promise<void>) {
+  if (busy || audioLocked || !episode) return
+  busy = true
+  updateControls()
+  try { await work() } catch (error) {
+    notice((error as Error).message.replace(/^Error invoking remote method '.*?': Error: /, ''), true)
+  } finally {
+    busy = false
+    updateControls()
+  }
+}
+
+async function refreshEpisodes() {
+  const summaries = await api.list()
+  episodes.replaceChildren(new Option('Episodio nuevo', ''), ...summaries.map(({ id, title }) => new Option(title, id)))
+  episodes.value = summaries.some((item) => item.id === episode.id) ? episode.id : ''
+}
+
+function label(card: Card) {
+  return card.title.trim() || card.image?.name || card.video?.name || (card.kind === 'quote' ? card.text.trim() : '') || 'Sin título'
+}
+
+function listCards(rebuild = true) {
+  const cards = get('cards')
+  if (rebuild) {
+    cards.replaceChildren(...episode.cards.map((card, index) => {
+      const row = document.createElement('li')
+      const control = document.createElement('button')
+      const kind = document.createElement('small')
+      kind.textContent = kinds[card.kind]
+      control.append(kind, document.createElement('strong'))
+      control.type = 'button'
+      control.setAttribute('aria-current', String(index === selected))
+      control.addEventListener('click', () => {
+        selected = index
+        renderEditor(false)
+      })
+      row.append(control)
+      return row
+    }))
+  }
+  const rows = cards.querySelectorAll('button')
+  rows.forEach((row, index) => {
+    row.setAttribute('aria-current', String(index === selected))
+    row.querySelector('strong')!.textContent = label(episode.cards[index])
+  })
+  get('episode-label').textContent = episode.cards[0].title.trim() || 'Episodio sin título'
+}
+
+function checkFit() {
+  get('overflow').hidden = !previewCard || previewCard.scrollHeight <= previewCard.clientHeight + 1
+}
+
+function renderPreview(animated = false) {
+  stopAttachedPreview()
+  clearCard(previewCompanion, animated)
+  linkedView = null
+  const stage = session?.active ? session.stage : null
+  const card = stage?.card ?? current()
+  const imageUrl = card.image ? `/images/${episode.id}/${card.image.id}.${card.image.extension}` : null
+  const videoUrl = card.video ? `/videos/${episode.id}/${card.video.id}.${card.video.extension}` : null
+  const view = showCard(previewPrimary, card, stage?.appearance ?? episode.appearance, {
+    animated, imageUrl, videoUrl, highlighted: stage ? stage.highlighted : !!card.highlight,
+  })
+  previewView = view
+  previewCard = view.node
+  if (view.image) {
+    view.image.addEventListener('load', checkFit)
+    view.image.addEventListener('error', () => {
+      if (view === previewView) notice('No se pudo abrir esta imagen. Prueba con un archivo JPG, PNG, WebP o GIF.', true)
+    })
+  }
+  if (view.video) preparePreviewVideo(view, view.video, !!stage)
+  if (view.speaker) {
+    view.speaker.addEventListener('click', () => {
+      if (stage) void run(() => api.act(view.video ? 'audio' : 'quote-audio'))
+      else if (view.video) void togglePreviewVideo(view.video)
+      else if (card.audio) void toggleAttachedPreview(view, card.audio)
+    })
+  }
+  if (!stage) makeMovable(view.node)
+  renderCompanion(card, !!stage, stage ? stage.companionVisible : true, animated)
+  checkFit()
+  updateControls()
+}
+
+function makeMovable(node: HTMLElement) {
+  node.setAttribute('data-preview-movable', '')
+  node.setAttribute('aria-describedby', 'layout-help')
+  const handle = document.createElement('span')
+  handle.className = 'preview-resize'
+  handle.setAttribute('aria-hidden', 'true')
+  node.append(handle)
+}
+
+function renderCompanion(card: Card, presenting: boolean, shown: boolean, animated: boolean) {
+  if (!shown || card.kind !== 'quote' || !card.video) {
+    if (linkedView) {
+      linkedView.video?.pause()
+      linkedView = null
+      clearCard(previewCompanion, animated)
+    }
+    return
+  }
+  if (linkedView) return
+  const asset = card.video
+  const view = showCard(previewCompanion, companionCard(card, episode.appearance), episode.appearance, {
+    videoUrl: `/videos/${episode.id}/${asset.id}.${asset.extension}`, animated,
+  })
+  linkedView = view
+  view.node.dataset.linkedVideo = ''
+  if (view.video) preparePreviewVideo(view, view.video, presenting)
+  view.speaker?.addEventListener('click', () => {
+    if (presenting) void run(() => api.act('audio'))
+    else if (view.video) void togglePreviewVideo(view.video)
+  })
+  if (!presenting) makeMovable(view.node)
+}
+
+function preparePreviewVideo(view: CardView, video: HTMLVideoElement, presenting: boolean) {
+  video.muted = presenting && !!session?.connected
+  video.addEventListener('loadedmetadata', checkFit)
+  video.addEventListener('timeupdate', () => updateCardProgress(view, video))
+  const report = (state: AudioState) => {
+    if (localCue?.playback === 'video' && (previewView === view || linkedView === view) && !session?.connected) {
+      void api.reportLocalAudio(localCue, state).catch(() => {})
+    }
+  }
+  video.addEventListener('ended', () => { report('ended'); updateControls() })
+  video.addEventListener('error', () => {
+    report('error')
+    if (!presenting && (previewView === view || linkedView === view)) notice('No se pudo abrir el video. Usa un MP4 con H.264 o un WebM compatible.', true)
+  })
+  for (const name of ['play', 'pause']) video.addEventListener(name, updateControls)
+}
+
+async function togglePreviewVideo(video: HTMLVideoElement) {
+  if (!video.paused) { video.pause(); return }
+  attachedPreview?.audio.pause()
+  try {
+    if (video.ended) video.currentTime = 0
+    await video.play()
+  } catch {
+    notice('No se pudo reproducir el video.', true)
+  }
+}
+
+function stopAttachedPreview() {
+  previewView?.video?.pause()
+  linkedView?.video?.pause()
+  localCue = null
+  previewLoading = false
+  if (!attachedPreview) return
+  const { audio, url } = attachedPreview
+  attachedPreview = null
+  audio.pause()
+  URL.revokeObjectURL(url)
+}
+
+function loadPreviewAudio(view: CardView, asset: AudioAsset, bytes: Uint8Array) {
+  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: audioTypes[asset.extension] }))
+  const audio = new Audio(url)
+  attachedPreview = { audio, url }
+  audio.addEventListener('timeupdate', () => updateCardProgress(view, audio))
+  return audio
+}
+
+async function toggleAttachedPreview(view: CardView, asset: AudioAsset) {
+  if (previewView !== view || busy || audioLocked || session?.active || previewLoading) return
+  linkedView?.video?.pause()
+  try {
+    if (!attachedPreview) {
+      previewLoading = true
+      updateControls()
+      const bytes = await api.readAudio(episode.id, asset)
+      if (!previewLoading || view !== previewView || audioLocked) return
+      const audio = loadPreviewAudio(view, asset, bytes)
+      for (const name of ['play', 'pause', 'ended']) audio.addEventListener(name, updateControls)
+    }
+    const audio = attachedPreview?.audio
+    if (!audio) return
+    if (audio.paused) await audio.play()
+    else audio.pause()
+  } catch {
+    if (view === previewView) {
+      stopAttachedPreview()
+      notice('No se pudo escuchar el audio de la cita.', true)
+    }
+  } finally {
+    if (view === previewView) {
+      previewLoading = false
+      updateControls()
+    }
+  }
+}
+
+async function playLocalCue(cue: AudioCue) {
+  const stage = session?.stage
+  const view = cue.playback === 'video' && stage?.card.kind === 'quote' ? linkedView : previewView
+  if (!stage || (!stage.card.audio && !stage.card.video) || !view || session?.connected || stage.revision !== cue.revision) return
+  localCue = cue
+  const report = (state: AudioState) => {
+    if (localCue === cue) void api.reportLocalAudio(cue, state).catch(() => {})
+  }
+  if (cue.cue === 'pause') {
+    if (cue.playback === 'video') view.video?.pause()
+    else attachedPreview?.audio.pause()
+    report('paused')
+    return
+  }
+
+  try {
+    if (cue.playback === 'video') attachedPreview?.audio.pause()
+    else { linkedView?.video?.pause(); previewView?.video?.pause() }
+    let audio: HTMLMediaElement | undefined = (cue.playback === 'video' ? view.video : attachedPreview?.audio) ?? undefined
+    if (cue.playback === 'audio' && stage.card.audio && (!audio || audio.error)) {
+      if (attachedPreview) URL.revokeObjectURL(attachedPreview.url)
+      attachedPreview = null
+      const asset = stage.card.audio
+      const bytes = await api.readAudio(episode.id, asset)
+      if (localCue !== cue) return
+      audio = loadPreviewAudio(view, asset, bytes)
+      const reportPlayback = (state: AudioState) => {
+        if (localCue?.playback === 'audio' && attachedPreview?.audio === audio) void api.reportLocalAudio(localCue, state).catch(() => {})
+      }
+      audio.addEventListener('ended', () => reportPlayback('ended'))
+      audio.addEventListener('error', () => reportPlayback('error'))
+    }
+    if (!audio) { report('error'); return }
+    if (audio.error) audio.load()
+    if (audio.ended) audio.currentTime = 0
+    await audio.play()
+    report('playing')
+  } catch {
+    report('error')
+  }
+}
+
+enablePreviewLayout(previewOutput, (node, layout, commit) => {
+  const card = current()
+  const property = node.hasAttribute('data-linked-video') ? 'videoLayout' : 'layout'
+  const standardWidth = card.kind === 'cover' ? Math.min(50, episode.appearance.size + 12) : episode.appearance.size
+  const custom = { ...layout, baseWidth: card[property]?.baseWidth ?? standardWidth }
+  positionCard(node, custom)
+  if (!commit) return
+  const previous = card[property]
+  card[property] = custom
+  if (!previous || !dirty) changed()
+  checkFit()
+})
+
+function appearanceValues() {
+  cardOpacity.value = String(current().opacity ?? episode.appearance.opacity)
+  get('card-opacity-value').textContent = `${cardOpacity.value} %`
+  button('inherit-opacity').hidden = current().opacity === undefined
+  get<HTMLSelectElement>('palette').value = episode.appearance.palette ?? 'graphite'
+  get<HTMLInputElement>('camera-opening').checked = !!episode.appearance.cameraOpening
+  size.value = String(episode.appearance.size)
+  opacity.value = String(episode.appearance.opacity)
+  get('size-value').textContent = `${size.value} %`
+  get('opacity-value').textContent = `${opacity.value} %`
+}
+
+function renderEditor(rebuild = true) {
+  const card = current()
+  const [titleLabel, textLabel] = fields[card.kind]
+  get('edit-heading').textContent = kinds[card.kind]
+  get('title-label').textContent = titleLabel
+  get('text-label').textContent = textLabel
+  titleInput.value = card.title
+  textInput.value = card.text
+  get('quote-highlight-tools').hidden = card.kind !== 'quote'
+  get<HTMLSelectElement>('highlight-mode').value = card.highlightMode ?? 'underline'
+  button('clear-highlight').hidden = !card.highlight
+  get('order').hidden = card.kind === 'cover' || card.kind === 'farewell'
+  get('audio-field').hidden = card.kind !== 'quote'
+  get('image-field').hidden = card.kind !== 'image'
+  get<HTMLSelectElement>('photo-focus').value = card.photoFocus ?? ''
+  get('editorial-option').hidden = card.kind !== 'cover'
+  get('gallery-option').hidden = card.kind !== 'image' && card.kind !== 'video'
+  get('episode-style').hidden = card.kind !== 'cover'
+  get('image-name').textContent = card.image?.name ?? 'Sin imagen'
+  button('import-image').textContent = card.image ? 'Cambiar imagen' : 'Importar imagen'
+  button('remove-image').hidden = !card.image
+  get('video-field').hidden = card.kind !== 'video' && card.kind !== 'quote'
+  get('video-field-label').textContent = card.kind === 'quote' ? 'Video asociado (opcional)' : 'Video de la tarjeta'
+  get('video-guide').hidden = card.kind !== 'quote' || !card.video
+  get('video-name').textContent = card.video?.name ?? 'Sin video'
+  button('import-video').textContent = card.video ? 'Cambiar video' : 'Importar video'
+  button('remove-video').hidden = !card.video
+  button('restore-video-layout').hidden = card.kind !== 'quote' || !card.video
+  get('entrance-effect-field').hidden = !['cover', 'image', 'video'].includes(card.kind)
+  get<HTMLSelectElement>('entrance-effect').value = entranceEffect(card)
+  button('paste-text').hidden = card.kind !== 'quote'
+  get('audio-name').textContent = card.audio?.name ?? 'Sin audio'
+  button('remove-audio').hidden = !card.audio
+  button('undo-audio').hidden = Boolean(card.audio) || !removedAudio.has(card.id)
+  button('trim-clip').hidden = !card.audio
+  button('import').textContent = card.audio ? 'Cambiar audio' : 'Importar audio'
+  audioEditor.clearMessage()
+  listCards(rebuild)
+  appearanceValues()
+  renderPreview()
+  updateControls()
+}
+
+function renderSession(info: SessionInfo) {
+  const stageChanged = session?.stage?.revision !== info.stage?.revision || session?.active !== info.active
+  const destinationChanged = session?.connected !== info.connected
+  const previousHidden = session?.stage?.hidden
+  session = info
+  if (!info.active && pairing) showPairing(null)
+  if (!info.active) remotePanel.open = false
+  get('library').hidden = info.active
+  get('edit').hidden = info.active
+  get('record').hidden = !info.active
+  button('start').hidden = info.active
+  button('save').hidden = info.active
+  button('stop').hidden = !info.active
+  get('url').textContent = info.url ?? 'Salida no disponible'
+  button('copy').disabled = !info.url
+  const connection = get('connection-state')
+  connection.classList.toggle('connected', info.connected)
+  connection.textContent = info.connected ? 'Fuente conectada' : 'En espera'
+  if (info.serverError) get('connection-help').textContent = info.serverError
+  if (info.active && info.stage) {
+    const card = info.stage.card
+    get('position').textContent = `Tarjeta ${info.index + 1} de ${info.total}`
+    get('record-heading').textContent = kinds[card.kind]
+    button('toggle-visibility').textContent = info.stage.hidden ? 'Mostrar tarjeta ↑' : 'Ocultar tarjeta ↑'
+    const highlight = button('toggle-highlight')
+    highlight.hidden = !card.highlight
+    highlight.textContent = card.highlightMode === 'expand'
+      ? (info.stage.highlighted ? 'Volver al verso' : 'Ampliar frase')
+      : (info.stage.highlighted ? 'Quitar resaltado' : 'Resaltar frase')
+    get('record-title').textContent = card.kind === 'quote' ? card.text : card.title || card.image?.name || card.video?.name || ''
+    get('record-audio').hidden = !card.audio && !card.video
+    button('play-quote-audio').hidden = !card.audio || !card.video
+    button('play-quote-audio').textContent = info.playback === 'audio' && (info.audio === 'playing' || info.audio === 'loading') ?
+      'Pausar audio de la cita' : 'Escuchar audio de la cita'
+    const media = card.video ? 'video' : 'audio'
+    const state = card.video && info.playback === 'audio' ? 'idle' : info.audio
+    button('play').textContent = {
+      playing: `Pausar ${media}`, loading: `Pausar ${media}`, paused: `Continuar ${media}`, ended: `Repetir ${card.video ? 'video' : 'extracto'}`,
+      error: `Reintentar ${media}`, idle: `Reproducir ${media}`,
+    }[state]
+    get('play-state').textContent = card.video ? {
+      idle: 'Listo para reproducir.', loading: 'Abriendo el video…', playing: 'Reproduciendo el video.',
+      paused: 'Video en pausa.', ended: 'Video terminado.', error: 'No se pudo reproducir el video. Revisa el archivo y la Fuente de navegador.',
+    }[state] : !info.connected && info.audio === 'error' ? 'No se pudo reproducir el audio. Revisa el archivo adjunto.' : audioLabels[info.audio]
+    get('audio-destination').textContent = info.connected ? 'Salida de audio: mezclador de OBS.' : 'Salida de audio: este equipo. Conecta la Fuente de navegador para enviarlo a OBS.'
+    get('conflicts').hidden = info.conflicts.length === 0
+    get('conflicts').textContent = `Atajos ocupados por otra aplicación: ${info.conflicts.join(', ')}.`
+  }
+  const repaint = stageChanged || (info.active && destinationChanged)
+  if (stageChanged && previousHidden) {
+    clearCard(previewPrimary, false)
+    clearCard(previewCompanion, false)
+  }
+  if (repaint) renderPreview(info.active && stageChanged)
+  else if (info.stage) renderCompanion(info.stage.card, true, info.stage.companionVisible, true)
+  if (info.stage && previewView) setQuoteHighlight(previewView, info.stage.highlighted)
+  setCardVisibility(previewOutput, !info.stage?.hidden, !repaint)
+  const video = linkedView?.video ?? previewView?.video
+  if (info.active && info.connected && video) {
+    if (info.playback === 'video' && info.audio === 'playing') {
+      if (video.ended) video.currentTime = 0
+      if (video.paused) void video.play().catch(() => {})
+    } else {
+      video.pause()
+      if (info.audio === 'ended' && Number.isFinite(video.duration)) video.currentTime = video.duration
+    }
+  }
+  updateControls()
+}
+
+async function switchEpisode(id: string) {
+  if (dirty && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos y cambiar de episodio?')) {
+    episodes.value = [...episodes.options].some((option) => option.value === episode.id) ? episode.id : ''
+    return
+  }
+  let next: Episode
+  try { next = await (id ? api.open(id) : api.create()) } catch (error) {
+    episodes.value = [...episodes.options].some((option) => option.value === episode.id) ? episode.id : ''
+    throw error
+  }
+  loadEditorEpisode(next, id)
+}
+
+function loadEditorEpisode(next: Episode, id = '') {
+  episode = next
+  selected = 0
+  dirty = false
+  removedAudio.clear()
+  episodes.value = id
+  notice()
+  renderEditor()
+}
+
+function move(offset: number) {
+  const next = selected + offset
+  if (next < 1 || next >= episode.cards.length - 1) return
+  const cards = episode.cards
+  ;[cards[selected], cards[next]] = [cards[next], cards[selected]]
+  selected = next
+  changed()
+  renderEditor()
+}
+
+titleInput.addEventListener('input', () => {
+  current().title = titleInput.value
+  changed()
+  listCards(false)
+  renderPreview()
+})
+textInput.addEventListener('input', () => {
+  const card = current()
+  const text = textInput.value
+  const range = card.highlight
+  if (range && !text.startsWith(card.text.slice(0, range.end))) {
+    if (text.endsWith(card.text.slice(range.start))) {
+      const shift = text.length - card.text.length
+      card.highlight = { start: range.start + shift, end: range.end + shift }
+    } else {
+      delete card.highlight
+    }
+    button('clear-highlight').hidden = !card.highlight
+  }
+  card.text = text
+  changed()
+  if (range && !card.highlight) notice('La frase marcada cambió. Selecciona nuevamente las palabras que quieras destacar.')
+  listCards(false)
+  renderPreview()
+})
+textInput.addEventListener('selectionchange', updateHighlightControl)
+textInput.addEventListener('select', updateHighlightControl)
+button('set-highlight').addEventListener('mousedown', (event) => {
+  if (event.button === 0 && !button('set-highlight').disabled) event.preventDefault()
+})
+get('highlight-mode').addEventListener('change', () => {
+  current().highlightMode = get<HTMLSelectElement>('highlight-mode').value as Card['highlightMode']
+  changed()
+  renderPreview()
+})
+button('set-highlight').addEventListener('click', () => {
+  const selection = selectedQuoteText()
+  const phrase = selection.trim()
+  if (!phrase) {
+    textInput.focus()
+    notice('Selecciona las palabras de la cita que quieras marcar.')
+    return
+  }
+  const start = textInput.selectionStart + selection.indexOf(phrase)
+  const card = current()
+  card.text = textInput.value
+  card.highlight = { start, end: start + phrase.length }
+  button('clear-highlight').hidden = false
+  changed()
+  renderPreview()
+  notice('Frase marcada. En modo grabación podrás resaltarla cuando quieras.')
+})
+button('clear-highlight').addEventListener('click', () => {
+  delete current().highlight
+  button('clear-highlight').hidden = true
+  changed()
+  renderPreview()
+  notice()
+})
+button('paste-text').addEventListener('click', () => {
+  textInput.focus()
+  void api.paste().catch(() => notice('No se pudo pegar el texto.', true))
+})
+function refreshCardOpacity() {
+  changed()
+  appearanceValues()
+  for (const node of [previewCard, linkedView?.node]) {
+    node?.style.setProperty('--card-alpha', String(Number(cardOpacity.value) / 100))
+  }
+}
+cardOpacity.addEventListener('input', () => {
+  current().opacity = Number(cardOpacity.value)
+  refreshCardOpacity()
+})
+button('inherit-opacity').addEventListener('click', () => {
+  delete current().opacity
+  refreshCardOpacity()
+})
+for (const slider of [size, opacity]) slider.addEventListener('input', () => {
+  episode.appearance = { ...episode.appearance, size: Number(size.value), opacity: Number(opacity.value) }
+  changed()
+  appearanceValues()
+  renderPreview()
+})
+
+episodes.addEventListener('change', () => { void run(() => switchEpisode(episodes.value)) })
+action('new', () => switchEpisode(''))
+action('delete-episode', async () => {
+  const next = await api.create()
+  if (!await api.deleteEpisode(episode.id, dirty)) return
+  loadEditorEpisode(next)
+  await refreshEpisodes()
+  notice('Episodio movido a la Papelera de Windows.')
+})
+action('save', async () => {
+  await api.save(episode)
+  dirty = false
+  notice('Episodio guardado.')
+  await refreshEpisodes()
+})
+action('start', async () => {
+  await api.start(episode)
+  dirty = false
+  notice()
+  await refreshEpisodes()
+})
+action('stop', () => api.stop())
+action('copy', async () => { await api.copyUrl(); notice('URL de OBS copiada.') })
+for (const [id, command] of [['previous', 'previous'], ['next', 'next'], ['play', 'audio']] as [string, Action][]) {
+  action(id, () => api.act(command))
+}
+action('toggle-visibility', () => api.act('visibility'))
+action('toggle-highlight', () => api.act('highlight'))
+function showPairing(info: RemotePairing | null) {
+  pairing = info
+  get('remote-pairing').hidden = !info
+  get('remote-host').textContent = info?.address ?? ''
+  get('remote-code').textContent = info?.code ?? ''
+  button('remote-start').hidden = !!info
+  get('remote-network').hidden = !!info || remoteAddress.options.length <= 1
+}
+
+remotePanel.addEventListener('toggle', () => {
+  if (!remotePanel.open || pairing || !session?.active) return
+  remoteAddress.replaceChildren()
+  updateControls()
+  void api.remoteAddresses().then((addresses) => {
+    if (!remotePanel.open || !session?.active) return
+    remoteAddress.replaceChildren(...addresses.map(({ address, name }) => new Option(`${name} · ${address}`, address)))
+    get('remote-network').hidden = addresses.length <= 1
+    get('remote-status').textContent = addresses.length ? '' : 'Conecta el PC a una red local para activar el control.'
+    updateControls()
+  }).catch(() => { get('remote-status').textContent = 'No se pudo consultar la red del PC.' })
+})
+
+action('remote-start', async () => {
+  showPairing(await api.startRemote(remoteAddress.value))
+})
+action('remote-stop', async () => {
+  await api.stopRemote()
+  showPairing(null)
+})
+action('play-quote-audio', () => api.act('quote-audio'))
+button('add').addEventListener('click', () => {
+  selected = Math.min(selected + 1, episode.cards.length - 1)
+  const kind = get<HTMLSelectElement>('add-kind').value as MiddleKind
+  episode.cards.splice(selected, 0, { id: crypto.randomUUID(), kind, title: '', text: '' })
+  changed()
+  renderEditor()
+  ;(kind === 'quote' ? textInput : titleInput).focus()
+})
+button('up').addEventListener('click', () => move(-1))
+button('down').addEventListener('click', () => move(1))
+button('remove').addEventListener('click', () => {
+  if (!window.confirm('¿Quitar esta tarjeta del episodio?')) return
+  removedAudio.delete(current().id)
+  episode.cards.splice(selected, 1)
+  changed()
+  renderEditor()
+  titleInput.focus()
+})
+action('import', async () => {
+  const imported = await api.importAudio(episode.id)
+  if (imported) assignAudio(imported)
+})
+action('import-image', async () => {
+  const imported = await api.importImage(episode.id)
+  if (!imported) return
+  current().image = imported
+  changed()
+  renderEditor(false)
+})
+button('remove-image').addEventListener('click', () => {
+  delete current().image
+  changed()
+  renderEditor(false)
+  button('import-image').focus()
+})
+action('import-video', async () => {
+  const imported = await api.importVideo(episode.id)
+  if (!imported) return
+  current().video = imported
+  changed()
+  renderEditor(false)
+})
+button('remove-video').addEventListener('click', () => {
+  delete current().video
+  delete current().videoLayout
+  changed()
+  renderEditor(false)
+  button('import-video').focus()
+})
+button('restore-video-layout').addEventListener('click', () => {
+  delete current().videoLayout
+  changed()
+  renderPreview()
+})
+get<HTMLSelectElement>('entrance-effect').addEventListener('change', (event) => {
+  current().entranceEffect = (event.target as HTMLSelectElement).value as EntranceEffect
+  delete current().coverEffect
+  changed()
+  clearCard(previewPrimary, false)
+  renderPreview(true)
+})
+get('palette').addEventListener('change', () => {
+  episode.appearance.palette = get<HTMLSelectElement>('palette').value as Episode['appearance']['palette']
+  changed()
+  renderPreview()
+})
+get('camera-opening').addEventListener('change', () => {
+  episode.appearance.cameraOpening = get<HTMLInputElement>('camera-opening').checked
+  changed()
+})
+get('photo-focus').addEventListener('change', () => {
+  const focus = get<HTMLSelectElement>('photo-focus').value
+  if (focus) current().photoFocus = focus as Card['photoFocus']
+  else delete current().photoFocus
+  changed()
+  renderPreview(true)
+})
+button('preview-opening').addEventListener('click', () => {
+  selected = 0
+  renderEditor()
+  clearCard(previewPrimary, false)
+  renderPreview(true)
+})
+button('preview-entrance-effect').addEventListener('click', () => {
+  clearCard(previewPrimary, false)
+  renderPreview(true)
+})
+button('remove-audio').addEventListener('click', removeAssignedAudio)
+button('undo-audio').addEventListener('click', () => {
+  const previous = removedAudio.get(current().id)
+  if (!previous) return
+  assignAudio(previous)
+  notice('Audio restaurado en la cita.')
+  button('remove-audio').focus()
+})
+button('record-clip').addEventListener('click', () => { void audioEditor.record() })
+button('trim-clip').addEventListener('click', () => {
+  const asset = current().audio
+  if (asset) void audioEditor.trim(() => api.readAudio(episode.id, asset), audioTypes[asset.extension])
+})
+button('backdrop').addEventListener('click', () => {
+  const light = preview.classList.toggle('light')
+  button('backdrop').setAttribute('aria-pressed', String(light))
+  button('backdrop').textContent = light ? 'Fondo oscuro' : 'Fondo claro'
+})
+button('reset-layout').addEventListener('click', () => {
+  delete current().layout
+  changed()
+  renderPreview()
+  updateControls()
+})
+for (const [id, direction] of [['text-smaller', -1], ['text-larger', 1]] as const) {
+  button(id).addEventListener('click', () => {
+    const card = current()
+    const next = (card.textSize ?? 100) + direction * textSizeRange.step
+    if (next < textSizeRange.min || next > textSizeRange.max) return
+    card.textSize = next
+    previewCard?.style.setProperty('--text-scale', String(next / 100))
+    changed()
+    checkFit()
+  })
+}
+window.addEventListener('beforeunload', (event) => { if (dirty || audioLocked) event.preventDefault() })
+new ResizeObserver(checkFit).observe(preview)
+void document.fonts.ready.then(checkFit)
+
+try {
+  episode = await api.create()
+  api.onSession(renderSession)
+  api.onLocalAudio((cue) => { void playLocalCue(cue) })
+  renderEditor()
+  renderSession(await api.session())
+  await refreshEpisodes()
+} catch (error) {
+  notice(`No se pudo abrir Margen. ${(error as Error).message}`, true)
+}

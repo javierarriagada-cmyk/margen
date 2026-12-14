@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'">
+  <title>Margen</title>
+  <link rel="stylesheet" href="card.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wordmark"><span class="wordmark-rule" aria-hidden="true"></span> Margen</div>
+    <p id="episode-label">Episodio sin título</p>
+    <div class="top-actions">
+      <button id="save" class="button" type="button">Guardar episodio</button>
+      <button id="start" class="button primary" type="button"><span class="record-dot" aria-hidden="true"></span> Modo grabación</button>
+      <button id="stop" class="button" type="button" hidden>Volver al editor</button>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside id="library" class="library" aria-label="Episodio y tarjetas">
+      <div class="library-heading"><label for="episodes">Episodios</label><button id="new" class="button small" type="button">+ Nuevo</button></div>
+      <select id="episodes"><option value="">Episodio nuevo</option></select>
+      <button id="delete-episode" class="button small danger delete-episode" type="button" disabled>Eliminar episodio</button>
+      <div class="divider"></div>
+      <h2 class="section-label">Tarjetas</h2>
+      <ol id="cards" class="card-list"></ol>
+      <div class="add-card">
+        <label for="add-kind" class="sr-only">Tipo de tarjeta</label>
+        <select id="add-kind"><option value="quote">Cita</option><option value="concept">Concepto</option><option value="question">Pregunta</option><option value="image">Imagen</option><option value="video">Video</option></select>
+        <button id="add" class="button" type="button">Añadir</button>
+      </div>
+    </aside>
+    <section id="edit" class="work-area" aria-labelledby="edit-heading">
+      <div class="edit-heading-row"><h1 id="edit-heading">Portada</h1><div id="order" class="order" hidden>
+        <button type="button" id="up" class="button icon" aria-label="Subir tarjeta" title="Subir tarjeta">↑</button>
+        <button type="button" id="down" class="button icon" aria-label="Bajar tarjeta" title="Bajar tarjeta">↓</button>
+        <button type="button" id="remove" class="button small">Quitar</button>
+      </div></div>
+      <div id="field-title" class="field"><label for="title" id="title-label">Título</label><input id="title" type="text" placeholder="Escribe aquí"></div>
+      <div class="field">
+        <div class="field-heading"><label for="text" id="text-label">Subtítulo</label><button id="paste-text" class="button small" type="button" hidden>Pegar texto</button></div>
+        <textarea id="text" rows="4" placeholder="Escribe aquí"></textarea>
+        <div id="quote-highlight-tools" hidden>
+          <label for="highlight-mode">Al destacar la frase</label>
+          <select id="highlight-mode"><option value="underline">Subrayar</option><option value="expand">Ampliar frase</option></select>
+          <div class="action-row">
+            <button id="set-highlight" class="button small" type="button" aria-describedby="quote-highlight-help" disabled>Resaltar frase</button>
+            <button id="clear-highlight" class="button small" type="button" hidden>Quitar marca</button>
+          </div>
+          <p id="quote-highlight-help">Selecciona las palabras en el cuadro de la cita para activar este botón.</p>
+        </div>
+      </div>
+      <div class="slider-label"><label for="card-opacity">Opacidad del fondo de esta tarjeta</label><output id="card-opacity-value" for="card-opacity"></output></div>
+      <input id="card-opacity" type="range" min="30" max="100" value="78">
+      <button id="inherit-opacity" type="button" class="button small" hidden>Usar la opacidad del episodio</button>
+      <div id="entrance-effect-field" class="field">
+        <label for="entrance-effect">Efecto de entrada</label>
+        <div class="action-row">
+          <select id="entrance-effect"><option value="fade">Fundido</option><option value="rise">Ascenso suave</option><option value="reveal">Revelado lateral</option><option id="editorial-option" value="editorial">Título por capas</option><option id="gallery-option" value="gallery">Apertura de galería</option></select>
+          <button id="preview-entrance-effect" type="button" class="button">Probar efecto</button>
+        </div>
+      </div>
+      <div id="video-field" class="field" hidden>
+        <div id="video-field-label" class="section-label">Video de la tarjeta</div>
+        <p id="video-name" class="audio-name">Sin video</p>
+        <p id="video-guide" class="audio-name" hidden>En grabación, ↓ muestra el video junto a la cita.</p>
+        <div class="action-row audio-actions">
+          <button id="import-video" type="button" class="button">Importar video</button>
+          <button id="remove-video" type="button" class="button small danger" hidden>Quitar video</button>
+          <button id="restore-video-layout" type="button" class="button small" hidden>Restaurar recuadro de video</button>
+        </div>
+      </div>
+      <div id="image-field" class="field" hidden>
+        <label for="photo-focus">Acercamiento de la fotografía</label>
+        <select id="photo-focus"><option value="">Imagen fija</option><option value="center">Al centro</option><option value="left">A la izquierda</option><option value="right">A la derecha</option><option value="top">Arriba</option><option value="bottom">Abajo</option></select>
+        <div class="section-label">Imagen de la tarjeta</div>
+        <p id="image-name" class="audio-name">Sin imagen</p>
+        <div class="action-row audio-actions">
+          <button id="import-image" type="button" class="button">Importar imagen</button>
+          <button id="remove-image" type="button" class="button small danger" hidden>Quitar imagen</button>
+        </div>
+      </div>
+      <div id="audio-field" class="field" hidden>
+        <div class="section-label" id="audio-label">Audio del extracto</div>
+        <div class="audio-assignment">
+          <p id="audio-name" class="audio-name">Sin audio</p>
+          <button id="remove-audio" type="button" class="button small danger" hidden>Eliminar audio</button>
+          <button id="undo-audio" type="button" class="button small" hidden>Deshacer</button>
+        </div>
+        <div class="action-row audio-actions">
+          <button id="record-clip" type="button" class="button">Grabar audio</button>
+          <button id="import" type="button" class="button">Importar audio</button>
+          <button id="trim-clip" type="button" class="button" hidden>Recortar audio</button>
+        </div>
+        <div id="audio-tools" class="audio-tools" hidden>
+          <p id="audio-status" class="audio-name" role="status"></p>
+          <button id="audio-stop" class="button primary" type="button" hidden>Detener grabación</button>
+          <div id="audio-review" hidden>
+            <p class="audio-name">Escuchar audio completo</p>
+            <audio id="audio-source" controls preload="metadata" aria-label="Audio completo"></audio>
+            <div class="trim-points">
+              <div><label for="audio-from">Inicio (s)</label><input id="audio-from" type="text" inputmode="decimal" autocomplete="off"></div>
+              <div><label for="audio-to">Final (s)</label><input id="audio-to" type="text" inputmode="decimal" autocomplete="off"></div>
+            </div>
+            <div class="action-row audio-actions">
+              <button id="audio-listen" type="button" class="button">Escuchar recorte</button>
+              <button id="audio-keep" type="button" class="button primary">Aplicar recorte a la cita</button>
+            </div>
+          </div>
+          <div class="action-row audio-actions">
+            <button id="audio-cancel" class="button small" type="button" hidden>Descartar toma</button>
+            <button id="audio-remove-assigned" class="button small danger" type="button" hidden>Eliminar audio de la cita</button>
+          </div>
+        </div>
+      </div>
+      <section id="episode-style" class="appearance" aria-labelledby="appearance-heading" hidden>
+        <h2 id="appearance-heading" class="section-label">Estilo del episodio</h2>
+        <div class="field"><label for="palette">Paleta de las tarjetas</label><select id="palette"><option value="graphite">Grafito y ocre</option><option value="paper">Papel y tinta</option><option value="night">Azul noche y cobre</option></select>
+        <label><input type="checkbox" id="camera-opening"> Empezar solo con cámara · Siguiente muestra el título</label>
+        <button id="preview-opening" class="button" type="button">Probar apertura</button></div>
+        <div class="slider-label"><label for="size">Ancho predeterminado</label><output id="size-value" for="size"></output></div>
+        <input id="size" type="range" min="24" max="46" value="36">
+        <div class="slider-label"><label for="opacity">Opacidad predeterminada del episodio</label><output id="opacity-value" for="opacity"></output></div>
+        <input id="opacity" type="range" min="30" max="100" value="78">
+      </section>
+    </section>
+    <section id="record" class="work-area record" aria-labelledby="record-heading" hidden>
+      <div class="section-label" id="position"></div>
+      <h1 id="record-heading">Grabación</h1>
+      <p id="record-title" class="record-title"></p>
+      <div class="action-row record-controls"><button id="previous" class="button" type="button">← Anterior</button><button id="next" class="button" type="button">Siguiente →</button><button id="toggle-visibility" class="button" type="button">Ocultar tarjeta ↑</button></div>
+      <div class="action-row"><button id="toggle-highlight" class="button" type="button" hidden>Resaltar frase</button></div>
+      <div id="record-audio" class="record-audio" hidden>
+        <button id="play" class="button primary" type="button">Reproducir audio</button>
+        <button id="play-quote-audio" class="button" type="button" hidden>Escuchar audio de la cita</button>
+        <p id="play-state" role="status"></p>
+        <p id="audio-destination" class="audio-name"></p>
+      </div>
+      <dl class="shortcuts"><div><dt>Anterior / siguiente</dt><dd>← / →</dd></div><div><dt>Reproducir / pausar</dt><dd>↓</dd></div><div><dt>Ocultar / mostrar tarjeta</dt><dd>↑</dd></div></dl>
+      <details id="remote-panel">
+        <summary>Control remoto</summary>
+        <p class="remote-note">Conecta el PC y el Redmi a la misma red. Abre Margen Control en el celular.</p>
+        <label id="remote-network" hidden>Red del PC <select id="remote-address"></select></label>
+        <button id="remote-start" class="button" type="button" disabled>Activar control remoto</button>
+        <div id="remote-pairing" hidden>
+          <p>Dirección del PC <strong id="remote-host"></strong></p>
+          <p>Código temporal <strong id="remote-code"></strong></p>
+          <button id="remote-stop" class="button" type="button">Desactivar control remoto</button>
+        </div>
+        <p id="remote-status" class="remote-note" role="status"></p>
+      </details>
+      <p id="conflicts" class="warning" role="status" hidden></p>
+    </section>
+    <aside class="monitor" aria-label="Vista previa y conexión con OBS">
+      <div class="monitor-head"><h2 class="section-label">Vista previa</h2><button id="backdrop" class="button small" type="button" aria-pressed="false">Fondo claro</button></div>
+      <div id="preview" class="preview stage"><div id="preview-output" class="stage-output"><div id="preview-primary" class="stage-plane"></div><div id="preview-companion" class="stage-plane"></div></div></div>
+      <div id="layout-tools" class="layout-tools">
+        <p id="layout-help">Arrastra la tarjeta para moverla y usa su esquina para cambiar el tamaño. Con teclado, usa las flechas y Mayús para redimensionar.</p>
+        <button id="reset-layout" class="button small" type="button" disabled>Restaurar</button>
+      </div>
+      <div id="text-size-tools" class="text-size-tools" role="group" aria-label="Tamaño de letra de la tarjeta">
+        <span>Tamaño de letra</span>
+        <button id="text-smaller" class="button small" type="button" aria-label="Achicar letra">A−</button>
+        <output id="text-size-value">100 %</output>
+        <button id="text-larger" class="button small" type="button" aria-label="Agrandar letra">A+</button>
+      </div>
+      <p id="overflow" class="warning" role="status" hidden>El texto excede el espacio de la tarjeta. Acórtalo o aumenta el ancho.</p>
+      <div class="connection">
+        <div class="connection-head"><h2 class="section-label">Salida para OBS</h2><span id="connection-state" class="connection-state">En espera</span></div>
+        <div class="url"><code id="url"></code><button id="copy" class="button small" type="button">Copiar</button></div>
+        <p id="connection-help">Pega la URL en una Fuente de navegador situada encima de la cámara. Usa el tamaño del lienzo y activa «Controlar el audio a través de OBS».</p>
+      </div>
+    </aside>
+  </main>
+  <footer id="notice" class="notice" role="status" aria-live="polite"></footer>
+  <script type="module" src="../editor.js"></script>
+</body>
+</html>

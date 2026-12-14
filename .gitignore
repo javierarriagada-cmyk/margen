@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+.margen-test/
+android-control/.build/
+*.lnk
+miniatura-*.png
