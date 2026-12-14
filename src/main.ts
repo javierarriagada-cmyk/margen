@@ -4,7 +4,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { audioTypes, imageTypes, videoTypes } from './model.js'
 import type { Action, AudioAsset, AudioCue, AudioState, Episode, EpisodeSong, SongRange } from './model.js'
-import { EpisodeStore, newEpisode } from './store.js'
+import { cleanupMessage, EpisodeStore, newEpisode } from './store.js'
+import { closeChoice, closeDialog, confirmClose } from './close.js'
 import { Recording } from './session.js'
 import { OverlayServer } from './server.js'
 import { localAddresses, RemoteControl } from './remote.js'
@@ -38,6 +39,16 @@ else {
 
 async function start() {
   const store = new EpisodeStore(join(app.getPath('userData'), 'episodios'))
+  // Antes de mostrar la lista y de cualquier edición (Margen es de una sola instancia, así que no hay nada a medio
+  // editar), lo que dejó una sesión cerrada sin guardar va a la Papelera de Windows. Si algo falla, Margen abre igual.
+  let cleanup: { message: string; error: boolean } | null = null
+  try {
+    const report = await store.trashUnsaved((path) => shell.trashItem(path))
+    const message = cleanupMessage(report)
+    if (message) cleanup = { message, error: report.failed > 0 }
+  } catch {
+    cleanup = { message: 'No se pudo revisar la carpeta de episodios en busca de archivos sin guardar.', error: true }
+  }
   protocol.handle('margen', (request) => {
     const url = new URL(request.url)
     if (url.host !== 'editor' || request.method !== 'GET') return new Response(null, { status: 404 })
@@ -115,12 +126,55 @@ async function start() {
     contents === editor.webContents && permission === 'media' && details.isMainFrame &&
     details.requestingUrl === editorUrl && details.mediaType === 'audio'
   ))
+  // El editor avisa cuando tiene cambios sin guardar; al cerrar (×, Alt+F4 o la barra de tareas) se pregunta.
+  let editorDirty = false
+  let closeAllowed = false
+  let closing = false
+  // Los cambios del episodio los pregunta el cierre de la ventana; esto queda para una toma de audio en curso.
   editor.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(editor, {
-      type: 'warning', title: 'Cambios sin guardar', message: 'Hay cambios o una toma de audio sin guardar.',
+      type: 'warning', title: 'Toma de audio sin terminar', message: 'Hay una toma de audio sin terminar.',
       buttons: ['Seguir editando', 'Cerrar'], defaultId: 0, cancelId: 0,
     })
     if (choice === 1) event.preventDefault()
+    // Si se sigue editando, un próximo cierre vuelve a preguntar por los cambios.
+    else closeAllowed = false
+  })
+
+  let saveRequest = 0
+  const saves = new Map<number, (saved: boolean) => void>()
+  function saveFromEditor() {
+    return new Promise<boolean>((resolve) => {
+      const id = ++saveRequest
+      saves.set(id, resolve)
+      editor.webContents.send('editor:save-request', id)
+    })
+  }
+  editor.webContents.on('render-process-gone', () => {
+    editorDirty = false
+    for (const resolve of saves.values()) resolve(false)
+    saves.clear()
+  })
+  editor.on('close', (event) => {
+    if (closeAllowed || !editorDirty) return
+    event.preventDefault()
+    if (closing) return
+    closing = true
+    void confirmClose({
+      dirty: editorDirty,
+      leaveRecording: () => {
+        if (!recording.info.active) return
+        remote.stop()
+        globalShortcut.unregisterAll()
+        recording.stop()
+      },
+      ask: async () => closeChoice((await dialog.showMessageBox(editor, closeDialog)).response),
+      save: saveFromEditor,
+    }).then((close) => {
+      if (!close || editor.isDestroyed()) return
+      closeAllowed = true
+      editor.close()
+    }).finally(() => { closing = false })
   })
 
   function handle<Args extends unknown[], Result>(channel: string, method: (...args: Args) => Result) {
@@ -133,6 +187,17 @@ async function start() {
   }
 
   handle('episodes:create', newEpisode)
+  handle('editor:dirty', (dirty: boolean) => { editorDirty = dirty === true })
+  handle('editor:save-done', (id: number, saved: boolean) => {
+    saves.get(id)?.(saved === true)
+    saves.delete(id)
+  })
+  // La línea de estado cuenta la limpieza una sola vez.
+  handle('episodes:cleanup-report', () => {
+    const report = cleanup
+    cleanup = null
+    return report
+  })
   handle('episodes:list', () => store.list())
   handle('episodes:open', (id: string) => store.load(id))
   handle('episodes:save', (episode: Episode) => store.save(episode))

@@ -131,6 +131,10 @@ export interface MargenApi {
   remoteAddresses(): Promise<RemoteAddress[]>
   startRemote(address: string): Promise<RemotePairing>
   stopRemote(): Promise<void>
+  setDirty(dirty: boolean): Promise<void>
+  onSaveRequest(callback: (id: number) => void): void
+  saveDone(id: number, saved: boolean): Promise<void>
+  cleanupReport(): Promise<{ message: string; error: boolean } | null>
 }
 
 export const audioTypes: Readonly<Record<string, string>> = Object.freeze({

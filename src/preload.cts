@@ -29,6 +29,10 @@ const api: MargenApi = {
   remoteAddresses: () => ipcRenderer.invoke('remote:addresses'),
   startRemote: (address) => ipcRenderer.invoke('remote:start', address),
   stopRemote: () => ipcRenderer.invoke('remote:stop'),
+  setDirty: (dirty) => ipcRenderer.invoke('editor:dirty', dirty),
+  onSaveRequest: (callback) => { ipcRenderer.on('editor:save-request', (_event, id) => callback(id)) },
+  saveDone: (id, saved) => ipcRenderer.invoke('editor:save-done', id, saved),
+  cleanupReport: () => ipcRenderer.invoke('episodes:cleanup-report'),
 }
 
 contextBridge.exposeInMainWorld('margen', api)
