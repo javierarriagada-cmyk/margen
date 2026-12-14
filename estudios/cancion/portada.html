@@ -38,8 +38,8 @@ await Promise.all(['400 20px Lora', 'italic 400 20px Lora', '400 20px Inter', '5
 await document.fonts.ready
 setFrame(document.querySelector('.stage'), appearance, false)
 const view = showCard(document.getElementById('primary'), {
-  id: id(), kind: 'cover', title: 'Reyes que no quieren reyes pero que reinan lo mismo',
-  text: params.get('subtitulo') === '0' ? '' : 'Una milonga de José Larralde', entranceEffect: 'apertura',
+  id: id(), kind: 'cover', title: 'El río que nadie nombra',
+  text: params.get('subtitulo') === '0' ? '' : 'Una canción inventada para esta prueba', entranceEffect: 'apertura',
   songRange: { start: 0, end: 14.2 }, audio: { id: id(), name: 'Tramo de la canción.wav', extension: 'wav' },
 }, appearance, { animated })
 if (params.get('sonando') === '1') {

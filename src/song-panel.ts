@@ -1,9 +1,10 @@
-// Panel «Canción del episodio» (encargo 5): dos ondas, la lista de tarjetas y el marcado con la tecla M.
+// Panel «Canción del episodio» (encargos 5 y 6): dos ondas que se arrastran, la lista de tarjetas con el texto de cada
+// cita, el marcado con la tecla M y el volumen de la canción, uno solo para todo el episodio.
 // Dibuja desde la forma de onda guardada; la canción se decodifica una sola vez por sesión para sonar y para
 // generar los WAV de los tramos.
 import { parseSeconds } from './audio-editor.js'
-import { computePeaks, decodePeaks, encodePeaks, nextUnmarked, peaksPerSecond, pressMark, roundTenth, songEnd, songTargets } from './song.js'
-import type { MarkState } from './song.js'
+import { clampGain, clampView as clampSongView, computePeaks, decodePeaks, encodePeaks, gainFactor, gainLabel, gainMax, gainMin, isDrag, levelGain, nextUnmarked, panView, peakLevel, peaksPerSecond, pressMark, roundTenth, saturates, songEnd, songTargets } from './song.js'
+import type { MarkState, SongView } from './song.js'
 import { encodeClip } from './wav.js'
 import type { AudioAsset, Card, Episode, EpisodeSong, SongRange } from './model.js'
 
@@ -47,8 +48,8 @@ export async function prepareSong(episodeId: string, asset: AudioAsset) {
 }
 
 // El WAV de un tramo, con sus fundidos: lo que suena en la grabación.
-export async function songClip(episodeId: string, song: EpisodeSong, range: SongRange) {
-  return encodeClip(await loadSong(episodeId, song.asset), range.start, range.end, true)
+export async function songClip(episodeId: string, song: EpisodeSong, range: SongRange, gain = song.gain ?? 0) {
+  return encodeClip(await loadSong(episodeId, song.asset), range.start, range.end, true, gain)
 }
 
 export function clock(seconds: number) {
@@ -66,6 +67,8 @@ export type SongPanelHost = {
   episode: () => Episode
   changed: () => void
   closed: (cardId?: string) => void
+  // Genera de nuevo los WAV de los tramos (al cambiar el volumen) e informa el avance; falla si alguno no se pudo.
+  regenerate: (progress: (done: number, total: number) => void) => Promise<void>
 }
 
 export function setupSongPanel(host: SongPanelHost) {
@@ -89,7 +92,16 @@ export function setupSongPanel(host: SongPanelHost) {
   let source: AudioBufferSourceNode | null = null
   let startedAt = 0
   let offset = 0
-  let view = { start: 0, span: 30 }
+  let view: SongView = { start: 0, span: 30 }
+  // La vista sigue la línea que suena salvo después de arrastrarla a mano; vuelve a seguirla con la próxima acción
+  // que mueve la reproducción (Espacio, un clic para saltar, M, elegir un tramo, Escuchar tramo).
+  let follow = true
+  let pan: { x: number; y: number; view: SongView; moved: boolean; click: () => void; scale: number } | null = null
+  let output: GainNode | null = null
+  let peak = 0
+  let adjusting = false
+  let adjustAgain = false
+  let adjustTimer = 0
   let selected: string | undefined
   let edge: Edge = 'start'
   const mark: MarkState = {}
@@ -106,6 +118,8 @@ export function setupSongPanel(host: SongPanelHost) {
   const cardById = (id?: string) => episode.cards.find((card) => card.id === id)
   const number = (card: Card) => card.kind === 'cover' ? 'P' : String(targets().filter((item) => item.kind === 'quote').indexOf(card) + 1)
   const label = (card: Card) => card.kind === 'cover' ? 'Portada' : `cita ${number(card)} · ${firstWords(card.text) || 'sin texto'}`
+  const gain = () => song.gain ?? 0
+  const level = () => gainFactor(gain())
 
   function say(message = '', error = false) {
     status.textContent = message
@@ -136,9 +150,15 @@ export function setupSongPanel(host: SongPanelHost) {
     context ??= new AudioContext()
     await context.resume()
     if (offset >= duration() - 0.05) offset = 0
+    if (!output) {
+      output = context.createGain()
+      output.connect(context.destination)
+    }
+    output.gain.value = level()
+    follow = true
     const node = context.createBufferSource()
     node.buffer = buffer
-    node.connect(context.destination)
+    node.connect(output)
     node.onended = () => {
       if (source !== node) return
       source = null
@@ -152,6 +172,7 @@ export function setupSongPanel(host: SongPanelHost) {
   }
 
   function seek(seconds: number) {
+    follow = true
     const playing = !!source
     stopSong()
     offset = Math.max(0, Math.min(duration(), seconds))
@@ -170,8 +191,11 @@ export function setupSongPanel(host: SongPanelHost) {
     playButton.disabled = !buffer
     const card = cardById(selected)
     for (const id of ['song-listen', 'song-remove', 'song-nudge-back', 'song-nudge-forward', 'song-edge-start', 'song-edge-end']) {
-      get<HTMLButtonElement>(id).disabled = !card?.songRange || (id === 'song-listen' && !buffer)
+      get<HTMLButtonElement>(id).disabled = !card?.songRange || (id === 'song-listen' && !buffer) || (adjusting && id !== 'song-listen')
     }
+    get<HTMLButtonElement>('song-gain-down').disabled = gain() <= gainMin
+    get<HTMLButtonElement>('song-gain-up').disabled = gain() >= gainMax
+    get<HTMLButtonElement>('song-level').disabled = !peaks
     get<HTMLButtonElement>('song-listen-all').disabled = !buffer || !targets().some((item) => item.songRange)
     get<HTMLButtonElement>('song-listen-all').textContent = listen?.all ? 'Detener' : 'Escuchar todos seguidos'
     get<HTMLButtonElement>('song-listen').textContent = listen && !listen.all ? 'Detener' : 'Escuchar tramo'
@@ -179,13 +203,30 @@ export function setupSongPanel(host: SongPanelHost) {
     get('song-edge-end').setAttribute('aria-pressed', String(edge === 'end'))
   }
 
+  // La franja muestra la tarjeta que se está marcando y, debajo, el párrafo entero de la cita (o el título de la
+  // portada) en hasta 3 líneas; el alto de las 3 líneas queda reservado para que la onda no salte.
   function updateMarking() {
     const target = cardById(mark.target)
-    if (!target) marking.textContent = 'Todas las tarjetas tienen tramo. Elige una en la lista para rehacerla.'
-    else marking.textContent = `Marcando: ${label(target)}${mark.pending === undefined ? '' : ` · inicio en ${clock(mark.pending)}, M otra vez para el final`}`
+    const heading = document.createElement('span')
+    heading.className = 'song-marking-label'
+    const text = document.createElement('span')
+    text.className = 'song-marking-text'
+    if (!target) heading.textContent = 'Todas las tarjetas tienen tramo. Elige una en la lista para rehacerla.'
+    else {
+      const name = target.kind === 'cover' ? 'Portada' : `cita ${number(target)}`
+      heading.textContent = `Marcando: ${name}${mark.pending === undefined ? '' : ` · inicio en ${clock(mark.pending)}, M otra vez para el final`}`
+      text.textContent = fullText(target)
+      text.title = fullText(target)
+    }
+    marking.replaceChildren(heading, text)
+  }
+
+  function fullText(card: Card) {
+    return card.kind === 'cover' ? card.title.trim() || 'Sin título' : card.text.trim() || 'Cita sin texto'
   }
 
   function choose(id: string, jump = true) {
+    follow = true
     selected = id
     mark.target = id
     mark.pending = undefined
@@ -207,8 +248,7 @@ export function setupSongPanel(host: SongPanelHost) {
   }
 
   function clampView() {
-    view.span = Math.max(2, Math.min(duration(), view.span))
-    view.start = Math.max(0, Math.min(duration() - view.span, view.start))
+    view = clampSongView(view, duration())
   }
 
   function zoomBy(factor: number, center = view.start + view.span / 2) {
@@ -235,7 +275,7 @@ export function setupSongPanel(host: SongPanelHost) {
 
   function moveEdge(card: Card, which: Edge, seconds: number) {
     const range = card.songRange
-    if (!range) return
+    if (!range || adjusting) return
     const value = roundTenth(seconds)
     const next = which === 'start'
       ? { start: Math.max(0, Math.min(roundTenth(range.end - 0.1), value)), end: range.end }
@@ -250,6 +290,8 @@ export function setupSongPanel(host: SongPanelHost) {
   }
 
   function pressM() {
+    if (adjusting) return
+    follow = true
     const result = pressMark(mark, episode.cards, position(), duration())
     if (result === 'ignored') { say('El final tiene que quedar después del inicio.', true); return }
     say()
@@ -286,7 +328,8 @@ export function setupSongPanel(host: SongPanelHost) {
     const range = card.songRange
     if (!range || !buffer) return
     stopSong()
-    const url = URL.createObjectURL(new Blob([encodeClip(buffer, range.start, range.end, true)], { type: 'audio/wav' }))
+    follow = true
+    const url = URL.createObjectURL(new Blob([encodeClip(buffer, range.start, range.end, true, gain())], { type: 'audio/wav' }))
     const audio = new Audio(url)
     listen = { audio, url, id: card.id, start: range.start, all }
     selected = card.id
@@ -320,7 +363,9 @@ export function setupSongPanel(host: SongPanelHost) {
       badge.textContent = number(card)
       const name = document.createElement('span')
       name.className = 'song-name'
-      name.textContent = card.kind === 'cover' ? `Portada · ${firstWords(card.title, 8) || 'sin título'}` : firstWords(card.text, 12) || 'Cita sin texto'
+      // La cita entera, en hasta 3 líneas; si no cabe, el texto completo aparece al pasar el mouse.
+      name.textContent = card.kind === 'cover' ? `Portada · ${card.title.trim() || 'sin título'}` : fullText(card)
+      name.title = name.textContent
       const empty = document.createElement('span')
       empty.className = 'song-empty'
       empty.textContent = card.songRange ? '' : 'sin tramo'
@@ -339,6 +384,7 @@ export function setupSongPanel(host: SongPanelHost) {
         input.dataset.edge = which
         const value = card.songRange?.[which] ?? drafts.get(card.id)?.[which]
         input.value = value === undefined ? '' : decimal.format(value)
+        input.disabled = adjusting
         input.addEventListener('focus', () => { if (selected !== card.id) { selected = card.id; mark.target = card.id; mark.pending = undefined; edge = which; updateMarking(); updateTransport(); redraw() } })
         input.addEventListener('change', () => typed(card, which, input.value))
         field.append(caption, input)
@@ -349,6 +395,7 @@ export function setupSongPanel(host: SongPanelHost) {
   }
 
   function typed(card: Card, which: Edge, text: string) {
+    if (adjusting) return
     const value = parseSeconds(text)
     if (Number.isNaN(value)) {
       say('Escribe los segundos con una décima como máximo, por ejemplo 83,4.', true)
@@ -399,7 +446,8 @@ export function setupSongPanel(host: SongPanelHost) {
     const perPixel = span / width
     for (let x = 0; x < width; x++) {
       const t = start + x * perPixel
-      const value = peakMax(Math.floor(t * peaks.perSecond), Math.floor((t + perPixel) * peaks.perSecond))
+      // Con el volumen de la canción aplicado: se ve lo mismo que se oye.
+      const value = Math.min(1, peakMax(Math.floor(t * peaks.perSecond), Math.floor((t + perPixel) * peaks.perSecond)) * level())
       const half = Math.max(0.5, value * (height / 2 - 1))
       context2d.fillRect(x, mid - half, 1, half * 2)
     }
@@ -422,8 +470,8 @@ export function setupSongPanel(host: SongPanelHost) {
           if (value > high) high = value
         }
       }
-      const y0 = mid - high * (height / 2 - 1)
-      const y1 = mid - low * (height / 2 - 1)
+      const y0 = mid - Math.min(1, high * level()) * (height / 2 - 1)
+      const y1 = mid - Math.max(-1, low * level()) * (height / 2 - 1)
       context2d.fillRect(x, y0, 1, Math.max(1, y1 - y0))
     }
   }
@@ -482,7 +530,7 @@ export function setupSongPanel(host: SongPanelHost) {
     const ratio = window.devicePixelRatio || 1
     const ruler = 20 * ratio
     const fine = !!buffer && view.span / width < 1 / peaksPerSecond
-    const key = `${view.start}|${view.span}|${width}|${height}|${fine}`
+    const key = `${view.start}|${view.span}|${width}|${height}|${fine}|${gain()}`
     if (!zoomCache || resized || zoomCache.key !== key) {
       const canvas = zoomCache?.canvas.width === width && zoomCache.canvas.height === height ? zoomCache.canvas : document.createElement('canvas')
       canvas.width = width
@@ -557,6 +605,8 @@ export function setupSongPanel(host: SongPanelHost) {
     drawOverview()
     drawZoom()
     time.textContent = `${clock(position())} / ${clock(duration())}`
+    // Parte visible, para la prueba en la aplicación (estudios/cancion/captura.mjs).
+    zoom.dataset.view = `${view.start.toFixed(2)} ${view.span.toFixed(2)}`
   }
 
   function tick() {
@@ -565,7 +615,7 @@ export function setupSongPanel(host: SongPanelHost) {
     if (playing) {
       const at = position()
       // La vista sigue la reproducción: cuando la línea llega cerca del borde, pasa de página.
-      if (!drag && (at < view.start || at > view.start + view.span * 0.92)) {
+      if (follow && !drag && !pan && (at < view.start || at > view.start + view.span * 0.92)) {
         view.start = at - view.span * 0.08
         clampView()
       }
@@ -595,9 +645,36 @@ export function setupSongPanel(host: SongPanelHost) {
     return best
   }
 
+  // Clic sin movimiento: lo de siempre. Apretar y arrastrar (4 px o más): corre la vista como un mapa.
+  function startPan(target: HTMLCanvasElement, event: PointerEvent, scale: number, click: () => void) {
+    pan = { x: event.clientX, y: event.clientY, view: { ...view }, moved: false, click, scale }
+    target.setPointerCapture(event.pointerId)
+  }
+
+  function movePan(target: HTMLCanvasElement, event: PointerEvent) {
+    if (!pan) return false
+    const dx = event.clientX - pan.x
+    if (!pan.moved && !isDrag(dx, event.clientY - pan.y)) return true
+    if (!pan.moved) {
+      pan.moved = true
+      follow = false
+    }
+    target.style.cursor = 'grabbing'
+    view = panView(pan.view, dx * pan.scale, duration())
+    redraw()
+    return true
+  }
+
+  function endPan(target: HTMLCanvasElement, apply: boolean) {
+    const ended = pan
+    pan = null
+    if (ended && !ended.moved && apply) ended.click()
+    target.style.cursor = ''
+  }
+
   zoom.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return
-    const hit = edgeAt(event)
+    const hit = adjusting ? undefined : edgeAt(event)
     if (hit) {
       drag = { ...hit, moved: false }
       edge = hit.edge
@@ -608,23 +685,27 @@ export function setupSongPanel(host: SongPanelHost) {
       return
     }
     const at = timeAt(event)
-    const inside = targets().find((card) => card.songRange && at >= card.songRange.start && at <= card.songRange.end && card.id !== selected) ??
-      targets().find((card) => card.songRange && at >= card.songRange.start && at <= card.songRange.end)
-    if (inside && inside.id !== selected) choose(inside.id, false)
-    else seek(at)
+    // En la onda grande, arrastrar a la derecha muestra lo anterior: el contenido sigue a la mano.
+    startPan(zoom, event, -view.span / zoom.getBoundingClientRect().width, () => {
+      const inside = targets().find((card) => card.songRange && at >= card.songRange.start && at <= card.songRange.end && card.id !== selected) ??
+        targets().find((card) => card.songRange && at >= card.songRange.start && at <= card.songRange.end)
+      if (inside && inside.id !== selected) choose(inside.id, false)
+      else seek(at)
+    })
+    zoom.style.cursor = 'grabbing'
   })
   zoom.addEventListener('pointermove', (event) => {
-    const hit = drag ?? edgeAt(event)
-    zoom.style.cursor = hit ? 'ew-resize' : 'pointer'
+    if (movePan(zoom, event)) return
+    const hit = drag ?? (adjusting ? undefined : edgeAt(event))
+    zoom.style.cursor = hit ? 'ew-resize' : 'grab'
     if (!drag) return
     const card = cardById(drag.id)
     if (!card?.songRange) return
     drag.moved = true
     moveEdge(card, drag.edge, timeAt(event))
   })
-  const endDrag = () => { drag = null }
-  zoom.addEventListener('pointerup', endDrag)
-  zoom.addEventListener('pointercancel', endDrag)
+  zoom.addEventListener('pointerup', () => { drag = null; endPan(zoom, true) })
+  zoom.addEventListener('pointercancel', () => { drag = null; endPan(zoom, false) })
   zoom.addEventListener('wheel', (event) => {
     event.preventDefault()
     if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
@@ -634,9 +715,12 @@ export function setupSongPanel(host: SongPanelHost) {
     } else zoomBy(Math.exp(event.deltaY * 0.0015), timeAt(event))
   }, { passive: false })
 
-  overview.addEventListener('pointerdown', (event) => {
+  function overviewAt(event: PointerEvent) {
     const box = overview.getBoundingClientRect()
-    const at = ((event.clientX - box.left) / box.width) * duration()
+    return { box, at: ((event.clientX - box.left) / box.width) * duration() }
+  }
+
+  function overviewClick(at: number, box: DOMRect) {
     const tolerance = (3 / box.width) * duration()
     const hit = targets().find((card) => card.songRange && at >= card.songRange.start - tolerance && at <= card.songRange.end + tolerance)
     if (hit) choose(hit.id)
@@ -644,7 +728,73 @@ export function setupSongPanel(host: SongPanelHost) {
       seek(at)
       if (at < view.start || at > view.start + view.span) { view.start = at - view.span / 2; clampView(); redraw() }
     }
+  }
+
+  // En la onda chica se arrastra el recuadro de la parte visible; la onda grande lo sigue en vivo.
+  const insideView = (at: number, box: DOMRect) => {
+    const tolerance = (3 / box.width) * duration()
+    return at >= view.start - tolerance && at <= view.start + view.span + tolerance
+  }
+  overview.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return
+    const { box, at } = overviewAt(event)
+    if (!insideView(at, box)) { overviewClick(at, box); return }
+    startPan(overview, event, duration() / box.width, () => overviewClick(at, box))
+    overview.style.cursor = 'grabbing'
   })
+  overview.addEventListener('pointermove', (event) => {
+    if (movePan(overview, event)) return
+    const { box, at } = overviewAt(event)
+    overview.style.cursor = insideView(at, box) ? 'grab' : 'pointer'
+  })
+  overview.addEventListener('pointerup', () => endPan(overview, true))
+  overview.addEventListener('pointercancel', () => endPan(overview, false))
+
+  // ——— Volumen de la canción: uno solo para todo el episodio ———
+  function updateGain() {
+    get('song-gain').textContent = gainLabel(gain())
+    get('song-clip-warning').classList.toggle('shown', saturates(peak, gain()))
+    updateTransport()
+  }
+
+  function setGain(value: number) {
+    const next = clampGain(value)
+    if (next === gain()) return
+    if (next === 0) delete song.gain
+    else song.gain = next
+    if (output) output.gain.value = level()
+    overviewCache = null
+    zoomCache = null
+    host.changed()
+    updateGain()
+    redraw()
+    // Cada clic en − o + no regenera todo: espera a que se deje de cambiar.
+    window.clearTimeout(adjustTimer)
+    adjustTimer = window.setTimeout(() => void adjust(), 600)
+  }
+
+  // Cambiar el volumen regenera los WAV de todos los tramos; mientras tanto no se marca ni se mueven bordes.
+  async function adjust() {
+    adjustTimer = 0
+    if (adjusting) { adjustAgain = true; return }
+    if (!targets().some((card) => card.songRange)) return
+    adjusting = true
+    renderList()
+    updateTransport()
+    try {
+      do {
+        adjustAgain = false
+        await host.regenerate((current, total) => { if (open) say(`Ajustando volumen: ${current} de ${total}`) })
+      } while (adjustAgain)
+      if (open) say(`Los tramos ya suenan con el volumen de la canción en ${gainLabel(gain())}.`)
+    } catch (error) {
+      if (open) say((error as Error).message, true)
+    } finally {
+      adjusting = false
+      adjustAgain = false
+      if (open) { renderList(); updateTransport() }
+    }
+  }
 
   // ——— Teclado: con el foco en el panel, fuera de los campos de texto ———
   // El panel es modal: mientras está abierto, todo el teclado es suyo aunque el foco quede en el fondo del diálogo.
@@ -669,6 +819,10 @@ export function setupSongPanel(host: SongPanelHost) {
   })
   dialog.addEventListener('close', () => {
     open = false
+    // Si quedaba un cambio de volumen por aplicar, los WAV se generan al cerrar, como cualquier otro cambio.
+    window.clearTimeout(adjustTimer)
+    adjustTimer = 0
+    pan = null
     cancelAnimationFrame(frame)
     stopListening(false)
     stopSong()
@@ -679,6 +833,13 @@ export function setupSongPanel(host: SongPanelHost) {
   const click = (id: string, work: () => void) => get(id).addEventListener('click', work)
   click('song-close', () => dialog.close())
   click('song-play', togglePlay)
+  click('song-gain-down', () => setGain(gain() - 1))
+  click('song-gain-up', () => setGain(gain() + 1))
+  click('song-level', () => {
+    const next = levelGain(peak)
+    if (next === gain()) say(`La canción ya está nivelada en ${gainLabel(next)}.`)
+    else setGain(next)
+  })
   click('song-zoom-in', () => zoomBy(0.5))
   click('song-zoom-out', () => zoomBy(2))
   click('song-edge-start', () => { edge = 'start'; updateTransport(); redraw() })
@@ -719,6 +880,9 @@ export function setupSongPanel(host: SongPanelHost) {
     zoomCache = null
     drafts.clear()
     edge = 'start'
+    follow = true
+    pan = null
+    peak = 0
     mark.pending = undefined
     mark.target = cardId ?? nextUnmarked(current.cards)
     selected = cardId ?? mark.target
@@ -728,6 +892,7 @@ export function setupSongPanel(host: SongPanelHost) {
     now.hidden = true
     open = true
     dialog.showModal()
+    updateGain()
     renderList()
     updateMarking()
     updateTransport()
@@ -747,6 +912,9 @@ export function setupSongPanel(host: SongPanelHost) {
       const list = Array.from({ length: ready.numberOfChannels }, (_, index) => ready.getChannelData(index))
       peaks = { perSecond: peaksPerSecond, duration: ready.duration, peaks: computePeaks(list, ready.sampleRate) }
     }
+    // El pico para «Nivelar» y para el aviso de saturación sale de la forma de onda: no hace falta decodificar.
+    peak = peakLevel(peaks.peaks)
+    updateGain()
     redraw()
     zoom.focus()
     frame = requestAnimationFrame(tick)

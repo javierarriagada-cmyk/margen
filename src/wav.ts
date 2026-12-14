@@ -1,9 +1,11 @@
 import { maxClipBytes } from './model.js'
-import { fadeLengths } from './song.js'
+import { fadeLengths, gainFactor } from './song.js'
 
 // fade aplica los fundidos lineales de amplitud de los tramos de canción (entrada 60 ms, salida 800 ms o la cuarta
 // parte del tramo si dura menos de 3 s): la primera y la última muestra quedan en cero. El audio propio va sin fundido.
-export function encodeClip(source: AudioBuffer, start: number, end: number, fade = false): ArrayBuffer {
+// gain es el volumen de la canción en decibeles (encargo 6), aplicado junto con el fundido; lo que pase de ±1 se
+// recorta. El audio propio va sin ganancia.
+export function encodeClip(source: AudioBuffer, start: number, end: number, fade = false, gain = 0): ArrayBuffer {
   const first = Math.max(0, Math.min(source.length, Math.round(start * source.sampleRate)))
   const last = Math.min(source.length, Math.round(end * source.sampleRate))
   const frames = last - first
@@ -34,11 +36,12 @@ export function encodeClip(source: AudioBuffer, start: number, end: number, fade
   const lengths = fadeLengths(frames / source.sampleRate)
   const fadeInFrames = Math.max(1, Math.round(lengths.in * source.sampleRate))
   const fadeOutFrames = Math.max(1, Math.round(lengths.out * source.sampleRate))
-  const gain = (offset: number) => fade ? Math.min(1, offset / fadeInFrames, (frames - 1 - offset) / fadeOutFrames) : 1
+  const level = gainFactor(gain)
+  const envelope = (offset: number) => level * (fade ? Math.min(1, offset / fadeInFrames, (frames - 1 - offset) / fadeOutFrames) : 1)
   for (let channel = 0; channel < channels; channel++) {
     const data = source.getChannelData(channel)
     for (let offset = 0; offset < frames; offset++) {
-      const sample = Math.max(-1, Math.min(1, data[first + offset]! * gain(offset)))
+      const sample = Math.max(-1, Math.min(1, data[first + offset]! * envelope(offset)))
       view.setInt16(44 + (offset * channels + channel) * 2, sample < 0 ? sample * 32768 : sample * 32767, true)
     }
   }

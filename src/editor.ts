@@ -3,7 +3,7 @@ import type { CardView } from './card.js'
 import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
 import { clock, prepareSong, setupSongPanel, songClip } from './song-panel.js'
-import { rangeKey, songTargets } from './song.js'
+import { clipKey, songTargets } from './song.js'
 import { enablePreviewLayout } from './preview-layout.js'
 import { buildScript } from './script-import.js'
 import type { GuionImportado, Propuesta } from './script-import.js'
@@ -52,25 +52,51 @@ const songPanel = setupSongPanel({
   changed: () => changed(),
   // La ficha se actualiza aunque haya otra acción en curso; si los WAV no se generan ahora, se generan al guardar o grabar.
   closed: () => { renderEditor(false); void run(async () => { await syncSongClips(); renderEditor(false) }) },
+  regenerate: (progress) => syncSongClips(progress),
 })
 
-// Genera los WAV de los tramos que cambiaron. Se llama al cerrar el panel y antes de guardar o grabar: nunca se
-// guarda un tramo con un WAV que no le corresponde.
-async function syncSongClips() {
+// Genera los WAV de los tramos que cambiaron de inicio, de final o de volumen. Se llama al cerrar el panel, al
+// cambiar el volumen de la canción y antes de guardar o grabar: nunca se guarda un tramo con un WAV que no le
+// corresponde. Dos llamadas a la vez (cerrar el panel mientras se ajusta el volumen) se hacen una después de otra.
+let syncing: Promise<void> | null = null
+function syncSongClips(progress?: (done: number, total: number) => void): Promise<void> {
+  const next = (syncing ?? Promise.resolve()).catch(() => undefined).then(() => generateSongClips(progress))
+  syncing = next
+  next.then(() => { if (syncing === next) syncing = null }, () => { if (syncing === next) syncing = null })
+  return next
+}
+
+function songCardName(card: Card) {
+  return card.kind === 'cover' ? 'la portada' : `la cita ${episode.cards.filter((item) => item.kind === 'quote').indexOf(card) + 1}`
+}
+
+async function generateSongClips(progress?: (done: number, total: number) => void) {
   const song = episode.song
   if (!song) return
-  const stale = songTargets(episode.cards).filter((card) => card.songRange && (!card.audio || clipKeys.get(card.id) !== rangeKey(card.songRange)))
+  const gain = song.gain ?? 0
+  const stale = songTargets(episode.cards).filter((card) => card.songRange && (!card.audio || clipKeys.get(card.id) !== clipKey(card.songRange, gain)))
   if (!stale.length) return
-  notice(`Generando el audio de ${stale.length === 1 ? 'un tramo' : `${stale.length} tramos`}…`)
-  for (const card of stale) {
+  if (!progress) notice(`Generando el audio de ${stale.length === 1 ? 'un tramo' : `${stale.length} tramos`}…`)
+  // Si falla uno, se sigue con los demás; el que falló conserva su WAV anterior y el episodio no se guarda hasta
+  // que se genere bien.
+  const failed: Card[] = []
+  for (const [index, card] of stale.entries()) {
+    progress?.(index + 1, stale.length)
     const range = { ...card.songRange! }
-    const asset = await api.saveSongClip(episode.id, range, await songClip(episode.id, song, range))
-    if (card.songRange?.start !== range.start || card.songRange?.end !== range.end) continue
-    card.audio = asset
-    clipKeys.set(card.id, rangeKey(range))
-    removedAudio.delete(card.id)
+    try {
+      const asset = await api.saveSongClip(episode.id, range, gain, await songClip(episode.id, song, range, gain))
+      if (card.songRange?.start !== range.start || card.songRange?.end !== range.end || episode.song !== song || (song.gain ?? 0) !== gain) continue
+      card.audio = asset
+      clipKeys.set(card.id, clipKey(range, gain))
+      removedAudio.delete(card.id)
+    } catch {
+      failed.push(card)
+    }
   }
-  notice(dirty ? 'Cambios sin guardar.' : '')
+  if (!progress) notice(dirty ? 'Cambios sin guardar.' : '')
+  if (failed.length) {
+    throw new Error(`No se pudo generar el audio de ${failed.map(songCardName).join(', ')}. Se conserva el último guardado; vuelve a intentarlo.`)
+  }
 }
 
 const audioEditor = setupAudioEditor({
@@ -672,7 +698,7 @@ function loadEditorEpisode(next: Episode, id = '') {
   removedRanges.clear()
   clipKeys.clear()
   // Un tramo guardado trae su WAV: el almacén ya comprobó que corresponden.
-  for (const card of episode.cards) if (card.songRange && card.audio) clipKeys.set(card.id, rangeKey(card.songRange))
+  for (const card of episode.cards) if (card.songRange && card.audio) clipKeys.set(card.id, clipKey(card.songRange, episode.song?.gain ?? 0))
   episodes.value = id
   notice()
   renderEditor()

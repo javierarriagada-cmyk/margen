@@ -122,3 +122,75 @@ export function decodePeaks(bytes: ArrayBuffer) {
   }
   return { perSecond, duration, peaks: new Uint8Array(bytes, peaksHeader) }
 }
+
+// ——— Encargo 6 ———
+
+// Volumen de la canción: uno solo para todo el episodio, en decibeles enteros de −12 a +12. Se aplica a todo lo que
+// suena desde la canción y a cada WAV de tramo; el audio grabado o importado aparte no lo lleva.
+export const gainMin = -12
+export const gainMax = 12
+// «Nivelar» deja el pico más alto de la canción cerca de −1 dB.
+export const levelTarget = -1
+
+export function validGain(gain: unknown) {
+  return gain === undefined || (typeof gain === 'number' && Number.isInteger(gain) && gain >= gainMin && gain <= gainMax)
+}
+
+export function clampGain(gain: number) {
+  return Math.max(gainMin, Math.min(gainMax, Math.round(gain)))
+}
+
+// Factor de amplitud de una ganancia en decibeles.
+export function gainFactor(gain = 0) {
+  return Math.pow(10, gain / 20)
+}
+
+export function gainLabel(gain = 0) {
+  return `${gain > 0 ? '+' : gain < 0 ? '−' : ''}${Math.abs(gain)} dB`
+}
+
+// Pico más alto de la forma de onda guardada, de 0 a 1.
+export function peakLevel(peaks: Uint8Array) {
+  let max = 0
+  for (const value of peaks) if (value > max) max = value
+  return max / 255
+}
+
+// Ganancia que deja el pico cerca de −1 dB, redondeada al dB y dentro de ±12. Una canción en silencio queda en 0.
+export function levelGain(peak: number) {
+  if (!(peak > 0)) return 0
+  return clampGain(levelTarget - 20 * Math.log10(peak))
+}
+
+// Con esta ganancia el pico pasa de 0 dB: al generar, esas muestras se recortan a ±1.
+export function saturates(peak: number, gain = 0) {
+  return peak * gainFactor(gain) > 1 + 1e-9
+}
+
+// Clave del WAV de un tramo: cambia con el tramo y con el volumen de la canción.
+export function clipKey(range: SongRange, gain = 0) {
+  return `${rangeKey(range)}@${gain}`
+}
+
+// ——— Arrastre de las ondas ———
+
+// Un movimiento menor que esto, en píxeles, es un clic y no un arrastre.
+export const dragThreshold = 4
+
+export function isDrag(dx: number, dy = 0) {
+  return Math.hypot(dx, dy) >= dragThreshold
+}
+
+export type SongView = { start: number; span: number }
+
+// La vista nunca sale del largo de la canción ni baja de 2 s de ancho.
+export function clampView(view: SongView, duration: number): SongView {
+  const span = Math.max(Math.min(2, duration), Math.min(duration, view.span))
+  return { start: Math.max(0, Math.min(duration - span, view.start)), span }
+}
+
+// Correr la vista: en la onda grande el contenido sigue al puntero (arrastrar a la derecha muestra lo anterior); en la
+// onda chica el recuadro sigue al puntero.
+export function panView(view: SongView, seconds: number, duration: number) {
+  return clampView({ start: view.start + seconds, span: view.span }, duration)
+}

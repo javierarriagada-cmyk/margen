@@ -37,7 +37,8 @@ export type QuoteHighlight = { start: number; end: number }
 export type SongRange = { start: number; end: number }
 // La canción del episodio, copiada una vez a su carpeta. peaks es el archivo con la forma de la onda ya calculada y
 // duration su largo en segundos, para validar los tramos sin volver a decodificarla.
-export type EpisodeSong = { asset: AudioAsset; peaks?: string; duration: number }
+// gain: volumen de la canción en dB enteros de −12 a +12, uno solo para todo el episodio (encargo 6). Sin valor, 0.
+export type EpisodeSong = { asset: AudioAsset; peaks?: string; duration: number; gain?: number }
 export type Card = {
   id: string; kind: Kind; title: string; text: string; audio?: AudioAsset; image?: ImageAsset; video?: VideoAsset;
   coverEffect?: EntranceEffect; entranceEffect?: EntranceEffect; layout?: CardLayout; videoLayout?: CardLayout; textSize?: number;
@@ -115,7 +116,7 @@ export interface MargenApi {
   saveClip(id: string, bytes: ArrayBuffer): Promise<AudioAsset>
   importSong(id: string): Promise<AudioAsset | null>
   saveSongPeaks(id: string, song: AudioAsset, bytes: ArrayBuffer): Promise<string>
-  saveSongClip(id: string, range: SongRange, bytes: ArrayBuffer): Promise<AudioAsset>
+  saveSongClip(id: string, range: SongRange, gain: number, bytes: ArrayBuffer): Promise<AudioAsset>
   copySong(from: string, to: string, song: EpisodeSong): Promise<void>
   paste(): Promise<void>
   readScript(): Promise<string>

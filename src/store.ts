@@ -4,7 +4,7 @@ import { join, basename, dirname, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { audioTypes, effectKinds, entranceEffects, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
 import type { AudioAsset, Episode, EpisodeSong, EpisodeSummary, ImageAsset, MediaAsset, SongRange, VideoAsset } from './model.js'
-import { decodePeaks, rangeKey, validSongRange } from './song.js'
+import { clipKey, decodePeaks, validGain, validSongRange } from './song.js'
 
 const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const validPeaks = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.peaks$/
@@ -41,7 +41,7 @@ function validAudio(asset: AudioAsset | undefined) {
 function validSong(song: EpisodeSong) {
   return Boolean(song) && typeof song === 'object' && validAudio(song.asset) &&
     typeof song.duration === 'number' && Number.isFinite(song.duration) && song.duration > 0 && song.duration <= maxSongSeconds &&
-    (song.peaks === undefined || (typeof song.peaks === 'string' && validPeaks.test(song.peaks)))
+    (song.peaks === undefined || (typeof song.peaks === 'string' && validPeaks.test(song.peaks))) && validGain(song.gain)
 }
 
 export function validate(episode: Episode) {
@@ -211,10 +211,11 @@ export class EpisodeStore {
     return name
   }
 
-  async saveSongClip(id: string, range: SongRange, bytes: ArrayBuffer): Promise<AudioAsset> {
+  async saveSongClip(id: string, range: SongRange, gain: number, bytes: ArrayBuffer): Promise<AudioAsset> {
     if (!range || !Number.isFinite(range.start) || !Number.isFinite(range.end)) throw new Error('El tramo no es válido.')
+    if (!validGain(gain)) throw new Error('El volumen de la canción no es válido.')
     const asset = await this.writeClip(id, bytes, 'Tramo de la canción.wav')
-    this.clipRanges.set(asset.id, rangeKey(range))
+    this.clipRanges.set(asset.id, clipKey(range, gain))
     this.remember(id, this.audioPath(id, asset))
     return asset
   }
@@ -303,13 +304,13 @@ export class EpisodeStore {
   }
 
   // Comprueba que el WAV de un tramo sea el de ese tramo: mismo largo en muestras y, si se generó en esta sesión,
-  // generado para ese mismo inicio y final.
+  // generado para ese mismo inicio y final y con el volumen actual de la canción.
   private async checkSongClip(episode: Episode, card: Episode['cards'][number]) {
     const { songRange, audio } = card
     if (!songRange || !audio || !episode.song) return
     const generated = this.clipRanges.get(audio.id)
-    const mismatch = new Error('El audio de un tramo de la canción no corresponde a su inicio y final. Vuelve a guardar.')
-    if (generated !== undefined && generated !== rangeKey(songRange)) throw mismatch
+    const mismatch = new Error('El audio de un tramo de la canción no corresponde a su inicio, su final o el volumen de la canción. Vuelve a guardar.')
+    if (generated !== undefined && generated !== clipKey(songRange, episode.song.gain ?? 0)) throw mismatch
     if (audio.extension !== 'wav') throw mismatch
     const file = await open(this.audioPath(episode.id, audio), 'r')
     try {

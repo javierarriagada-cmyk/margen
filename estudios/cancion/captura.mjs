@@ -1,11 +1,13 @@
-// Prueba del encargo 5 en la aplicación real, con una canción generada de 12 minutos, y capturas a 1920×1080.
+// Prueba de los encargos 5 y 6 en la aplicación real, con una canción generada de 12 minutos, y capturas a 1920×1080.
+// Los textos del episodio son inventados: el repositorio es público y no lleva letras de canciones reales.
 //
 //   npm run build
 //   xvfb-run -a -s '-screen 0 2560x1440x24' npx electron --no-sandbox estudios/cancion/captura.mjs
 //
 // Genera la canción con ffmpeg (tonos y ruido) en una carpeta temporal, abre Margen con sus datos en otra carpeta
 // temporal, elige la canción (el diálogo de archivo devuelve la generada), marca 8 tramos con la tecla M, hace zoom,
-// arrastra un borde, sigue la reproducción, cierra el panel, guarda y mide. Al final borra la canción y los datos.
+// arrastra un borde, sigue la reproducción, cierra el panel, guarda y mide. Encargo 6: texto entero de las citas,
+// arrastre de las dos ondas y volumen de la canción. Al final borra la canción y los datos.
 // Guarda las capturas en esta carpeta y escribe las medidas en medidas.json.
 import { app, BrowserWindow, dialog } from 'electron'
 import { execFileSync } from 'node:child_process'
@@ -37,19 +39,20 @@ log('canción generada', measures.cancion)
 const data = path.join(temporary, 'datos')
 app.setPath('userData', data)
 const episodeId = randomUUID()
+// Párrafos inventados para la prueba, de largos distintos: el cuarto no cabe en 3 líneas.
 const quotes = [
-  'Yo no canto por cantar ni por tener buena voz',
-  'Canto porque la guitarra tiene sentido y razón',
-  'Tiene corazón de tierra y alas de palomita',
-  'Es como el agua bendita que santigua los dolores',
-  'Mi canto no es de los que buscan ser recordados',
-  'Que el canto tiene sentido cuando palpita en las venas',
-  'Del que morirá cantando las verdades verdaderas',
+  'La mañana llegó tarde al pueblo y nadie quiso abrirle la puerta, porque el reloj de la plaza seguía marcando la hora de anoche.',
+  'Mi abuelo decía que la lluvia del sur no cae: se queda suspendida en el aire esperando que alguien la nombre, y solo entonces moja. Por eso aquí se habla poco en invierno, para no despertarla antes de tiempo.',
+  'Hay caminos que se hacen andando y otros que se deshacen apenas uno los mira de reojo.',
+  'Cuando el barquero cruzó el río por última vez no llevaba a nadie, ni siquiera su propia sombra, que se había quedado conversando con los sauces de la orilla. Dicen que desde entonces el agua baja más lenta en ese tramo, como si buscara algo que se le perdió entre las piedras, y que los niños que se bañan ahí salen sabiendo palabras que nadie les enseñó. Los viejos no se meten: se sientan en la barranca a la hora de la siesta y escuchan. Uno de ellos asegura que el río repite, con otra voz, las cosas que la gente dijo en voz baja durante el año, y que por eso en el pueblo nadie guarda secretos por mucho tiempo, aunque tampoco nadie se ofende cuando alguno sale a flote con la crecida. En marzo, cuando baja el agua, quedan en el barro unas marcas redondas que nadie sabe explicar y que los perros rodean sin olerlas.',
+  'Aprendí a callar mirando a los perros dormir junto a la estufa.',
+  'No es la distancia lo que pesa, sino la costumbre de medirla en vez de recorrerla, como quien cuenta los escalones de una casa en la que ya no vive nadie.',
+  'Al final de la tarde, el cerro se queda con la última luz y no la devuelve hasta que alguien le canta.',
 ]
 const episode = {
   version: 1, id: episodeId, appearance: { size: 36, opacity: 78 }, cards: [
-    { id: randomUUID(), kind: 'cover', title: 'Reyes que no quieren reyes', text: 'Una milonga de José Larralde', entranceEffect: 'apertura' },
-    ...quotes.map((text) => ({ id: randomUUID(), kind: 'quote', title: 'José Larralde', text })),
+    { id: randomUUID(), kind: 'cover', title: 'El río que nadie nombra', text: 'Una canción inventada para esta prueba', entranceEffect: 'apertura' },
+    ...quotes.map((text) => ({ id: randomUUID(), kind: 'quote', title: 'Autor de prueba', text })),
     { id: randomUUID(), kind: 'farewell', title: 'Gracias por acompañarme', text: '' },
   ],
 }
@@ -102,12 +105,24 @@ const click = async (x, y) => {
 }
 const press = (id) => js(`document.getElementById(${JSON.stringify(id)}).click()`)
 const notice = () => js(`document.getElementById('notice').textContent`)
-const marking = () => js(`document.getElementById('song-marking').textContent`)
+const marking = () => js(`document.querySelector('#song-marking .song-marking-label').textContent`)
+const viewOf = async () => (await js(`document.getElementById('song-zoom').dataset.view`)).split(' ').map(Number)
+const drag = async (from, to, steps = 20) => {
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(from.x), y: Math.round(from.y) })
+  win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(from.x), y: Math.round(from.y), button: 'left', clickCount: 1 })
+  for (let step = 1; step <= steps; step++) {
+    const x = from.x + ((to.x - from.x) * step) / steps
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(from.y), button: 'left' })
+    await paint()
+  }
+  win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(to.x), y: Math.round(from.y), button: 'left', clickCount: 1 })
+  await paint()
+}
 
 try {
   await until(`document.querySelectorAll('#episodes option').length > 1`, 'lista de episodios')
   await js(`(() => { const s = document.getElementById('episodes'); s.value = ${JSON.stringify(episodeId)}; s.dispatchEvent(new Event('change')) })()`)
-  await until(`document.getElementById('title').value === 'Reyes que no quieren reyes'`, 'episodio abierto')
+  await until(`document.getElementById('title').value === 'El río que nadie nombra'`, 'episodio abierto')
   log('episodio abierto; botón:', await js(`document.getElementById('choose-song').textContent`))
 
   // Elegir canción: copia, decodifica y calcula la forma de la onda.
@@ -265,12 +280,138 @@ try {
   measures.corregir = { wav_en_carpeta: fs.readdirSync(audioDir).length, cita_1: JSON.parse(fs.readFileSync(path.join(data, 'episodios', episodeId, 'episode.json'), 'utf8')).cards[1].songRange }
   log('corrección', measures.corregir)
 
+  // ——— Encargo 6 ———
+  await press('open-song')
+  await until(`document.getElementById('song-panel').open && document.getElementById('song-play').textContent === 'Reproducir'`, 'panel abierto para el encargo 6')
+  const e6 = {}
+
+  // 1. Texto entero: la lista muestra hasta 3 líneas con «…» y title; la franja reserva 3 líneas y la onda no salta.
+  e6.texto = await js(`(() => {
+    const names = [...document.querySelectorAll('#song-list .song-name')]
+    const lines = (el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
+    return names.map((el) => ({ lineas: lines(el), cortada: el.scrollHeight > el.clientHeight + 1, title_completo: el.title === el.textContent }))
+  })()`)
+  const zoomTop = []
+  for (const index of [3, 4, 0, 5]) {
+    await js(`document.querySelectorAll('#song-list .song-pick')[${index}].click()`)
+    await paint()
+    zoomTop.push(await js(`(() => { const t = document.querySelector('#song-marking .song-marking-text'); return { onda_y: Math.round(document.getElementById('song-zoom').getBoundingClientRect().y),
+      franja_lineas: Math.round(t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight)), franja_cortada: t.scrollHeight > t.clientHeight + 1 } })()`))
+  }
+  e6.franja = zoomTop
+  e6.onda_no_salta = new Set(zoomTop.map((item) => item.onda_y)).size === 1
+  e6.lista_con_desplazamiento = await js(`(() => { const l = document.getElementById('song-list'); return l.scrollHeight > l.clientHeight && getComputedStyle(l).overflowY === 'auto' })()`)
+  e6.controles_visibles = await js(`(() => { const r = document.querySelector('.song-transport').getBoundingClientRect(); return r.bottom <= innerHeight })()`)
+  log('texto entero', e6.texto, e6.franja, 'onda quieta:', e6.onda_no_salta)
+
+  // 2. Arrastrar la onda grande en una zona sin borde: corre la vista; un movimiento de 3 px cuenta como clic.
+  const zr = await rect('#song-zoom')
+  await js(`document.querySelectorAll('#song-list .song-pick')[3].click()`)
+  await paint()
+  const [start0, span0] = await viewOf()
+  const emptyX = zr.x + 30
+  await drag({ x: emptyX + 300, y: zr.y + zr.height / 2 }, { x: emptyX, y: zr.y + zr.height / 2 })
+  const [start1] = await viewOf()
+  e6.arrastre_onda_grande = { vista_antes: start0, vista_despues: start1, esperado: +(start0 + (300 / zr.width) * span0).toFixed(2) }
+  const timeBefore = await js(`document.getElementById('song-time').textContent`)
+  await drag({ x: zr.x + zr.width * 0.7, y: zr.y + zr.height - 20 }, { x: zr.x + zr.width * 0.7 + 3, y: zr.y + zr.height - 20 }, 3)
+  e6.clic_de_3px = { tiempo_antes: timeBefore, tiempo_despues: await js(`document.getElementById('song-time').textContent`), vista: (await viewOf())[0] }
+  // Hacia la izquierda del todo: la vista se queda en 0.
+  await drag({ x: zr.x + 40, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width - 40, y: zr.y + zr.height / 2 }, 10)
+  await drag({ x: zr.x + 40, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width - 40, y: zr.y + zr.height / 2 }, 10)
+  await drag({ x: zr.x + 40, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width - 40, y: zr.y + zr.height / 2 }, 10)
+  await drag({ x: zr.x + 40, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width - 40, y: zr.y + zr.height / 2 }, 10)
+  await drag({ x: zr.x + 40, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width - 40, y: zr.y + zr.height / 2 }, 10)
+  await drag({ x: zr.x + 40, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width - 40, y: zr.y + zr.height / 2 }, 10)
+  await drag({ x: zr.x + 40, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width - 40, y: zr.y + zr.height / 2 }, 10)
+  e6.tope_izquierdo = (await viewOf())[0]
+  log('onda grande', e6.arrastre_onda_grande, e6.clic_de_3px, 'tope:', e6.tope_izquierdo)
+
+  // Arrastrar el recuadro de la onda chica: la onda grande lo sigue; hasta el final, la vista queda dentro de la canción.
+  const ov = await rect('#song-overview')
+  const [boxStart, boxSpan] = await viewOf()
+  const boxX = ov.x + ((boxStart + boxSpan / 2) / 720) * ov.width
+  await drag({ x: boxX, y: ov.y + ov.height / 2 }, { x: boxX + 400, y: ov.y + ov.height / 2 })
+  const [moved] = await viewOf()
+  e6.arrastre_onda_chica = { vista_antes: boxStart, vista_despues: moved, esperado: +(boxStart + (400 / ov.width) * 720).toFixed(2) }
+  const [farStart, farSpan] = await viewOf()
+  const farX = ov.x + ((farStart + farSpan / 2) / 720) * ov.width
+  await drag({ x: farX, y: ov.y + ov.height / 2 }, { x: ov.x + ov.width + 300, y: ov.y + ov.height / 2 })
+  const [endStart, endSpan] = await viewOf()
+  e6.tope_derecho = { inicio: endStart, ancho: endSpan, final: +(endStart + endSpan).toFixed(2) }
+  log('onda chica', e6.arrastre_onda_chica, 'tope derecho:', e6.tope_derecho)
+
+  // Seguimiento: sonando, un arrastre manual suspende el seguimiento; Espacio lo devuelve.
+  await js(`document.querySelectorAll('#song-list .song-pick')[2].click()`)
+  await paint()
+  await key('Space', ' ')
+  await wait(300)
+  await drag({ x: zr.x + zr.width * 0.2, y: zr.y + zr.height / 2 }, { x: zr.x + zr.width * 0.9, y: zr.y + zr.height / 2 }, 10)
+  const [dragged] = await viewOf()
+  await wait(1500)
+  const [stillThere] = await viewOf()
+  await key('Space', ' ')
+  await key('Space', ' ')
+  await wait(400)
+  const [back, backSpan] = await viewOf()
+  const heard = await js(`(() => { const [m, s] = document.getElementById('song-time').textContent.split(' / ')[0].split(':'); return +m * 60 + parseFloat(s.replace(',', '.')) })()`)
+  await key('Space', ' ')
+  e6.seguimiento = { tras_arrastre: dragged, un_segundo_y_medio_despues: stillThere, tras_espacio: back, suena_en: heard, vuelve_a_seguir: heard >= back && heard <= back + backSpan }
+  log('seguimiento', e6.seguimiento)
+
+  // 3. Volumen: cuatro clics en + (con aviso de saturación), avance de la regeneración y M bloqueada mientras tanto.
+  await js(`document.querySelectorAll('#song-list .song-pick')[4].click()`)
+  await paint()
+  const wavsBefore = wavs()
+  began = Date.now()
+  for (let step = 0; step < 4; step++) await press('song-gain-up')
+  e6.volumen = { valor: await js(`document.getElementById('song-gain').textContent`), aviso: await js(`document.getElementById('song-clip-warning').classList.contains('shown')`) }
+  const progress = new Set()
+  let blocked
+  while (Date.now() - began < 60000) {
+    const text = await js(`document.getElementById('song-status').textContent`)
+    if (text.startsWith('Ajustando volumen')) {
+      progress.add(text)
+      if (blocked === undefined) {
+        await key('M', 'm')
+        blocked = !(await marking()).includes('inicio en')
+      }
+    }
+    if (text.startsWith('Los tramos ya suenan')) break
+    await wait(5)
+  }
+  e6.volumen.regenerar_8_wav_ms = Date.now() - began - 600
+  e6.volumen.avance = [...progress]
+  e6.volumen.m_bloqueada = blocked
+  e6.volumen.wav_nuevos = wavs() - wavsBefore
+  e6.volumen.mensaje = await js(`document.getElementById('song-status').textContent`)
+  e6.volumen.picos_ganancia = await js(`document.getElementById('song-gain').textContent`)
+  await js(`document.querySelectorAll('#song-list .song-pick')[4].click()`)
+  await paint()
+  await shot('panel-texto-entero-y-volumen.png')
+  log('volumen', e6.volumen)
+
+  // Nivelar: el pico más alto queda cerca de −1 dB y el aviso se va.
+  await press('song-level')
+  await paint()
+  e6.nivelar = { valor: await js(`document.getElementById('song-gain').textContent`), aviso: await js(`document.getElementById('song-clip-warning').classList.contains('shown')`) }
+  await until(`document.getElementById('song-status').textContent.startsWith('Los tramos ya suenan') && document.getElementById('song-status').textContent.includes(document.getElementById('song-gain').textContent)`, 'nivelado')
+  log('nivelar', e6.nivelar)
+  await press('song-close')
+  await until(`!document.getElementById('song-panel').open && !document.getElementById('save').disabled`, 'panel cerrado tras el volumen')
+  await press('save')
+  await until(`document.getElementById('notice').textContent === 'Episodio guardado.' && !document.getElementById('open-song').disabled`, 'guardado con volumen')
+  const savedGain = JSON.parse(fs.readFileSync(path.join(data, 'episodios', episodeId, 'episode.json'), 'utf8'))
+  e6.guardado = { volumen: savedGain.song.gain, wav_en_carpeta: wavs(), tarjetas_con_tramo: savedGain.cards.filter((card) => card.songRange).length }
+  log('guardado con volumen', e6.guardado)
+  measures.encargo_6 = e6
+
   // Reabrir el episodio (recargando el editor): el panel dibuja desde la forma de onda guardada antes de decodificar.
   win.webContents.reload()
   await new Promise((resolve) => win.webContents.once('did-finish-load', resolve))
   await until(`document.querySelectorAll('#episodes option').length > 1`, 'lista tras recargar')
   await js(`(() => { const s = document.getElementById('episodes'); s.value = ${JSON.stringify(episodeId)}; s.dispatchEvent(new Event('change')) })()`)
-  await until(`document.getElementById('title').value === 'Reyes que no quieren reyes'`, 'episodio reabierto')
+  await until(`document.getElementById('title').value === 'El río que nadie nombra'`, 'episodio reabierto')
   await press('open-song')
   const drawn = await until(`(() => { const c = document.getElementById('song-overview'); if (!c.width) return false
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) if (d[i] > 120 && d[i] < 160) return true; return false })()`, 'onda dibujada')

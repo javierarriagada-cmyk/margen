@@ -207,7 +207,17 @@
   </dialog>
   <dialog id="song-panel" class="song-panel" aria-labelledby="song-panel-heading">
     <div class="song-head">
-      <div class="song-title"><h2 id="song-panel-heading" class="section-label">Canción del episodio</h2><p id="song-panel-name"></p></div>
+      <div class="song-title">
+        <h2 id="song-panel-heading" class="section-label">Canción del episodio</h2><p id="song-panel-name"></p>
+        <div class="song-volume" role="group" aria-labelledby="song-volume-label">
+          <span id="song-volume-label">Volumen de la canción</span>
+          <button id="song-gain-down" class="button small" type="button" aria-label="Bajar el volumen de la canción">−</button>
+          <output id="song-gain" class="song-gain" aria-live="polite">0 dB</output>
+          <button id="song-gain-up" class="button small" type="button" aria-label="Subir el volumen de la canción">+</button>
+          <button id="song-level" class="button small" type="button" title="Deja el pico más alto de la canción cerca de −1 dB">Nivelar</button>
+        </div>
+        <p id="song-clip-warning" class="song-warning" role="status">Con este volumen se satura en algunas partes</p>
+      </div>
       <p id="song-marking" class="song-marking" role="status" aria-live="polite"></p>
       <button id="song-close" class="button primary" type="button">Listo</button>
     </div>

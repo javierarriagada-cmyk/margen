@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { EpisodeStore, newEpisode, validate } from '../dist/store.js'
 import { Recording } from '../dist/session.js'
-import { compensate, computePeaks, decodePeaks, encodePeaks, nextUnmarked, pressMark, songEnd } from '../dist/song.js'
+import { clampView, compensate, computePeaks, decodePeaks, dragThreshold, encodePeaks, isDrag, levelGain, nextUnmarked, panView, peakLevel, pressMark, saturates, songEnd } from '../dist/song.js'
 import { encodeClip } from '../dist/wav.js'
 
 const rate = 1000
@@ -162,8 +162,8 @@ test('saving keeps range WAVs in step with their range and leaves no orphans beh
   const quote = { id: crypto.randomUUID(), kind: 'quote', title: '', text: 'Cita', songRange: { start: 1, end: 3 } }
   episode.cards.splice(1, 0, quote)
   const clip = (range) => encodeClip(constant(10), range.start, range.end, true)
-  quote.audio = await store.saveSongClip(episode.id, quote.songRange, clip(quote.songRange))
-  const stale = await store.saveSongClip(episode.id, { start: 1, end: 2 }, clip({ start: 1, end: 2 }))
+  quote.audio = await store.saveSongClip(episode.id, quote.songRange, 0, clip(quote.songRange))
+  const stale = await store.saveSongClip(episode.id, { start: 1, end: 2 }, 0, clip({ start: 1, end: 2 }))
   await store.save(episode)
   const audioFiles = () => readdir(join(root, episode.id, 'audio'))
   assert.deepEqual(await audioFiles(), [`${quote.audio.id}.wav`])
@@ -172,7 +172,7 @@ test('saving keeps range WAVs in step with their range and leaves no orphans beh
   quote.songRange = { start: 1.5, end: 3 }
   await assert.rejects(store.save(episode), /no corresponde/)
   const first = quote.audio
-  quote.audio = await store.saveSongClip(episode.id, quote.songRange, clip(quote.songRange))
+  quote.audio = await store.saveSongClip(episode.id, quote.songRange, 0, clip(quote.songRange))
   await store.save(episode)
   assert.deepEqual(await audioFiles(), [`${quote.audio.id}.wav`])
   assert.notEqual(first.id, stale.id)
@@ -223,4 +223,100 @@ test('a cover with a song range appears silent, plays with audio and is cut by c
   assert.equal(recording.info.audio, 'idle')
   recording.act('audio')
   assert.equal(published.at(-1).cue, 'play')
+})
+
+// ——— Encargo 6 ———
+
+test('the song volume scales the range samples, clips at ±1 and goes together with the fades', () => {
+  const quarter = constant(10, 0.25)
+  const louder = samples(encodeClip(quarter, 2, 7, false, 6))
+  const softer = samples(encodeClip(quarter, 2, 7, false, -6))
+  assert.ok(Math.abs(louder[100] / 32767 - 0.5) < 0.002)
+  assert.ok(Math.abs(softer[100] / 32767 - 0.125) < 0.002)
+  // Con saturación, las muestras quedan recortadas en ±1.
+  assert.equal(samples(encodeClip(constant(10, 0.8), 2, 7, false, 12))[100], 32767)
+  assert.equal(samples(encodeClip(constant(10, -0.8), 2, 7, false, 12))[100], -32768)
+  // Ganancia y fundido juntos: primera y última muestra en cero, la mitad del fundido a la mitad del volumen nuevo.
+  const both = samples(encodeClip(quarter, 2, 7, true, 6))
+  assert.equal(both[0], 0)
+  assert.equal(both.at(-1), 0)
+  assert.ok(Math.abs(both[30] / 32767 - 0.25) < 0.002)
+  // El audio propio no lleva volumen de canción: sin ganancia queda igual que antes.
+  assert.deepEqual(samples(encodeClip(quarter, 2, 7)), samples(encodeClip(quarter, 2, 7, false, 0)))
+})
+
+test('Level proposes a rounded gain that leaves the peak near −1 dB, within ±12', () => {
+  const peaks = new Uint8Array(3000).fill(20)
+  peaks[1234] = 128
+  const peak = peakLevel(peaks)
+  assert.equal(peak, 128 / 255)
+  const gain = levelGain(peak)
+  assert.equal(gain, 5)
+  assert.ok(Math.abs(20 * Math.log10(peak * Math.pow(10, gain / 20)) + 1) <= 0.5)
+  assert.equal(levelGain(1), -1)
+  assert.equal(levelGain(0.01), 12)
+  assert.equal(levelGain(0), 0)
+  assert.equal(saturates(peak, 5), false)
+  assert.equal(saturates(peak, 7), true)
+  assert.equal(saturates(1, 0), false)
+})
+
+test('validation accepts whole decibels from −12 to +12 and an episode without a volume', () => {
+  const withGain = (gain) => () => { const episode = songEpisode(); episode.song.gain = gain; validate(episode) }
+  for (const gain of [13, -13, 2.5, '3', Number.NaN]) assert.throws(withGain(gain), /canción/)
+  for (const gain of [12, -12, 0, 4]) assert.doesNotThrow(withGain(gain))
+  const old = songEpisode()
+  delete old.song.gain
+  assert.doesNotThrow(() => validate(old))
+})
+
+test('changing the song volume regenerates every range WAV and leaves no orphans', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'margen-song-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = new EpisodeStore(root)
+  const episode = newEpisode()
+  const file = join(root, 'cancion.mp3')
+  await writeFile(file, 'no es audio de verdad')
+  const asset = await store.importSong(episode.id, file)
+  episode.song = { asset, duration: 10 }
+  const cover = episode.cards[0]
+  cover.songRange = { start: 0, end: 2 }
+  const quote = { id: crypto.randomUUID(), kind: 'quote', title: '', text: 'Cita', songRange: { start: 3, end: 6 } }
+  episode.cards.splice(1, 0, quote)
+  const ranged = [cover, quote]
+  const regenerate = async (gain) => {
+    for (const card of ranged) card.audio = await store.saveSongClip(episode.id, card.songRange, gain, encodeClip(constant(10), card.songRange.start, card.songRange.end, true, gain))
+  }
+  await regenerate(0)
+  await store.save(episode)
+  const audioFiles = async () => (await readdir(join(root, episode.id, 'audio'))).sort()
+  const before = await audioFiles()
+  assert.equal(before.length, 2)
+
+  // Subir el volumen sin regenerar los WAV no se guarda.
+  episode.song.gain = 4
+  await assert.rejects(store.save(episode), /volumen/)
+  await regenerate(4)
+  await store.save(episode)
+  const after = await audioFiles()
+  assert.deepEqual(after, ranged.map((card) => `${card.audio.id}.wav`).sort())
+  assert.equal(after.some((name) => before.includes(name)), false)
+  assert.equal((await store.load(episode.id)).song.gain, 4)
+})
+
+test('a move of less than 4 px is a click and dragging never takes the view past the song', () => {
+  assert.equal(dragThreshold, 4)
+  assert.equal(isDrag(3, 0), false)
+  assert.equal(isDrag(2, 2), false)
+  assert.equal(isDrag(4, 0), true)
+  assert.equal(isDrag(-3, 3), true)
+  const duration = 1500
+  assert.deepEqual(panView({ start: 10, span: 30 }, -60, duration), { start: 0, span: 30 })
+  assert.deepEqual(panView({ start: 1460, span: 30 }, 100, duration), { start: 1470, span: 30 })
+  assert.deepEqual(panView({ start: 100, span: 30 }, 25.5, duration), { start: 125.5, span: 30 })
+  assert.deepEqual(clampView({ start: -5, span: 4000 }, duration), { start: 0, span: 1500 })
+  for (let step = 0; step < 200; step++) {
+    const view = panView({ start: Math.random() * duration, span: 2 + Math.random() * 600 }, (Math.random() - 0.5) * 4000, duration)
+    assert.ok(view.start >= 0 && view.start + view.span <= duration + 1e-9)
+  }
 })

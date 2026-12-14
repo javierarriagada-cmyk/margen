@@ -161,7 +161,7 @@ async function start() {
     return selected.canceled ? null : store.importSong(id, selected.filePaths[0])
   })
   handle('episodes:save-song-peaks', (id: string, song: AudioAsset, bytes: ArrayBuffer) => store.saveSongPeaks(id, song, bytes))
-  handle('episodes:save-song-clip', (id: string, range: SongRange, bytes: ArrayBuffer) => store.saveSongClip(id, range, bytes))
+  handle('episodes:save-song-clip', (id: string, range: SongRange, gain: number, bytes: ArrayBuffer) => store.saveSongClip(id, range, gain, bytes))
   handle('episodes:copy-song', (from: string, to: string, song: EpisodeSong) => store.copySong(from, to, song))
   handle('editor:paste', () => editor.webContents.paste())
   // Solo devuelve el HTML del portapapeles: el editor no necesita leer otros formatos ni escribir en él.
