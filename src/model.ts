@@ -1,7 +1,19 @@
 export const kinds = {
   cover: 'Portada', quote: 'Cita', concept: 'Concepto', question: 'Pregunta', image: 'Imagen', video: 'Video', farewell: 'Despedida',
 } as const
-export const entranceEffects = { fade: 'Fundido', rise: 'Ascenso suave', reveal: 'Revelado lateral', editorial: 'Título por capas', gallery: 'Apertura de galería' } as const
+export const entranceEffects = {
+  fade: 'Fundido', rise: 'Ascenso suave', reveal: 'Revelado lateral', editorial: 'Título por capas', gallery: 'Apertura de galería',
+  apertura: 'Apertura', revelado: 'Revelado de copia',
+} as const
+// Efectos que solo tienen sentido en ciertas tarjetas (estudios/diseno-tarjetas/ESTUDIO.md, encargo 4).
+export const effectKinds: Readonly<Partial<Record<keyof typeof entranceEffects, readonly string[]>>> = Object.freeze({
+  editorial: ['cover'], apertura: ['cover'], gallery: ['image', 'video'], revelado: ['image', 'video'],
+})
+// Al destacar la frase de una cita. Una cita sin modo se dibuja subrayada, como antes del marcatexto.
+export const highlightModes = { marker: 'Marcatexto', underline: 'Subrayar', expand: 'Ampliar frase' } as const
+export type HighlightMode = keyof typeof highlightModes
+// Marcos de pantalla completa. Solo existe la viñeta; un episodio sin marco no dibuja nada fuera de la tarjeta.
+export const frames = { vineta: 'Marco de viñeta' } as const
 // Variantes de la tarjeta de cita (estudios/diseno-tarjetas/ESTUDIO.md). Una cita sin variante se dibuja como Grafito.
 export const quoteVariants = { grafito: 'Grafito', verso: 'Verso', pagina: 'Página', epigrafe: 'Epígrafe', cierre: 'Cierre' } as const
 export type QuoteVariant = keyof typeof quoteVariants
@@ -25,7 +37,7 @@ export type Card = {
   id: string; kind: Kind; title: string; text: string; audio?: AudioAsset; image?: ImageAsset; video?: VideoAsset;
   coverEffect?: EntranceEffect; entranceEffect?: EntranceEffect; layout?: CardLayout; videoLayout?: CardLayout; textSize?: number;
   highlight?: QuoteHighlight;
-  highlightMode?: 'underline' | 'expand';
+  highlightMode?: HighlightMode;
   photoFocus?: PhotoFocus;
   opacity?: number;
   variant?: QuoteVariant;
@@ -49,8 +61,17 @@ export function companionCard(card: Card, appearance: Appearance): Card {
     layout: card.videoLayout ?? { x: 4, y: 96, width: 27, baseWidth: appearance.size } }
 }
 export const layoutWidth = { min: 20, max: 65 } as const
+// Ancho de la tarjeta sin posición propia, en cqw. Con el ancho predeterminado del episodio (36), la portada con
+// Apertura mide 52 y la despedida 40, como en el estudio; escalan con ese ajuste.
+export function standardWidth(card: Card, appearance: Appearance) {
+  const scaled = (width: number) => Math.round(Math.min(layoutWidth.max, Math.max(layoutWidth.min, width * appearance.size / 36)) * 100) / 100
+  if (card.kind === 'cover') return entranceEffect(card) === 'apertura' ? scaled(52) : Math.min(50, appearance.size + 12)
+  if (card.kind === 'farewell') return scaled(40)
+  if (card.kind === 'quote') return quoteWidth(quoteVariant(card), appearance.size)
+  return appearance.size
+}
 export const textSizeRange = { min: 70, max: 180, step: 10 } as const
-export type Appearance = { size: number; opacity: number; palette?: 'graphite' | 'paper' | 'night'; cameraOpening?: boolean }
+export type Appearance = { size: number; opacity: number; palette?: 'graphite' | 'paper' | 'night'; cameraOpening?: boolean; frame?: keyof typeof frames }
 export type Episode = { version: 1; id: string; cards: Card[]; appearance: Appearance }
 export type EpisodeSummary = { id: string; title: string }
 export type AudioState = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'

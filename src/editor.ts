@@ -1,11 +1,11 @@
-import { clearCard, positionCard, setCardVisibility, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
+import { clearCard, positionCard, setCardVisibility, setFrame, setFrameQuote, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
 import type { CardView } from './card.js'
-import { audioTypes, cardOpacity as backgroundOpacity, companionCard, entranceEffect, kinds, quoteVariant, quoteVariants, quoteWidth, textSizeRange } from './model.js'
+import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
 import { enablePreviewLayout } from './preview-layout.js'
 import { buildScript } from './script-import.js'
 import type { GuionImportado, Propuesta } from './script-import.js'
-import { asignarVariantes } from './variants.js'
+import { newMiddleCard, scriptEpisodeCards } from './script-episode.js'
 import { scriptFragments } from './script-html.js'
 import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo } from './model.js'
 
@@ -201,6 +201,17 @@ function listCards(rebuild = true) {
 }
 
 function checkFit() {
+  // La portada con Apertura y la despedida no tienen caja: su texto solo desborda si se sale de la pantalla.
+  // Medirlas como caja avisaba siempre, porque las palabras del título salen de sus renglones apretados.
+  if (previewCard && (previewCard.classList.contains('cover-apertura') || previewCard.classList.contains('telon'))) {
+    // Se mide cada parte y no la tarjeta: con su alto máximo, lo que no cabe cae fuera de ella sin agrandarla.
+    const screen = previewOutput.getBoundingClientRect()
+    get('overflow').hidden = [...previewCard.children].every(part => {
+      const box = part.getBoundingClientRect()
+      return box.bottom <= screen.bottom + 1 && box.right <= screen.right + 1
+    })
+    return
+  }
   // En las citas recorta y mide el cuerpo: el halo, el velo o la banda pueden salir de la caja a propósito.
   const box = previewCard?.querySelector<HTMLElement>('.card-fit') ?? previewCard
   get('overflow').hidden = !box || box.scrollHeight <= box.clientHeight + 1
@@ -219,6 +230,9 @@ function renderPreview(animated = false) {
   })
   previewView = view
   previewCard = view.node
+  // El marco del episodio, debajo de la tarjeta, como en OBS.
+  setFrame(preview, stage?.appearance ?? episode.appearance, false)
+  setFrameQuote(preview, card.kind === 'quote' && !stage?.hidden)
   if (view.image) {
     view.image.addEventListener('load', checkFit)
     view.image.addEventListener('error', () => {
@@ -394,9 +408,8 @@ async function playLocalCue(cue: AudioCue) {
 enablePreviewLayout(previewOutput, (node, layout, commit) => {
   const card = current()
   const property = node.hasAttribute('data-linked-video') ? 'videoLayout' : 'layout'
-  const standardWidth = card.kind === 'cover' ? Math.min(50, episode.appearance.size + 12)
-    : card.kind === 'quote' && property === 'layout' ? quoteWidth(quoteVariant(card), episode.appearance.size) : episode.appearance.size
-  const custom = { ...layout, baseWidth: card[property]?.baseWidth ?? standardWidth }
+  const width = property === 'layout' ? standardWidth(card, episode.appearance) : episode.appearance.size
+  const custom = { ...layout, baseWidth: card[property]?.baseWidth ?? width }
   positionCard(node, custom)
   if (!commit) return
   const previous = card[property]
@@ -419,6 +432,7 @@ function appearanceValues() {
   get('text-opacity-value').textContent = `${textOpacity.value} %`
   get<HTMLSelectElement>('palette').value = episode.appearance.palette ?? 'graphite'
   get<HTMLInputElement>('camera-opening').checked = !!episode.appearance.cameraOpening
+  get<HTMLInputElement>('frame').checked = episode.appearance.frame === 'vineta'
   size.value = String(episode.appearance.size)
   opacity.value = String(episode.appearance.opacity)
   get('size-value').textContent = `${size.value} %`
@@ -434,14 +448,16 @@ function renderEditor(rebuild = true) {
   titleInput.value = card.title
   textInput.value = card.text
   get('quote-highlight-tools').hidden = card.kind !== 'quote'
+  // Una cita sin modo guardado se dibuja subrayada, como antes del marcatexto.
   get<HTMLSelectElement>('highlight-mode').value = card.highlightMode ?? 'underline'
   button('clear-highlight').hidden = !card.highlight
   get('order').hidden = card.kind === 'cover' || card.kind === 'farewell'
   get('audio-field').hidden = card.kind !== 'quote'
   get('image-field').hidden = card.kind !== 'image'
   get<HTMLSelectElement>('photo-focus').value = card.photoFocus ?? ''
-  get('editorial-option').hidden = card.kind !== 'cover'
-  get('gallery-option').hidden = card.kind !== 'image' && card.kind !== 'video'
+  for (const effect of ['editorial', 'apertura', 'gallery', 'revelado'] as const) {
+    get(`${effect}-option`).hidden = !effectKinds[effect]!.includes(card.kind)
+  }
   get('episode-style').hidden = card.kind !== 'cover'
   get('image-name').textContent = card.image?.name ?? 'Sin imagen'
   button('import-image').textContent = card.image ? 'Cambiar imagen' : 'Importar imagen'
@@ -525,6 +541,7 @@ function renderSession(info: SessionInfo) {
   else if (info.stage) renderCompanion(info.stage.card, true, info.stage.companionVisible, true)
   if (info.stage && previewView) setQuoteHighlight(previewView, info.stage.highlighted)
   setCardVisibility(previewOutput, !info.stage?.hidden, !repaint)
+  if (info.stage) setFrameQuote(preview, info.stage.card.kind === 'quote' && !info.stage.hidden)
   const video = linkedView?.video ?? previewView?.video
   if (info.active && info.connected && video) {
     if (info.playback === 'video' && info.audio === 'playing') {
@@ -628,16 +645,9 @@ async function pasteScript() {
   if (dirty && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos y armar un episodio con el guion?')) return
   const quotes = await reviewScript(script)
   if (!quotes) return
-  // Cada cita nace con la variante que propone la alternancia; después se cambia a mano.
-  const variants = asignarVariantes(quotes)
+  // Cada cita nace con la variante que propone la alternancia y el marcatexto; después se cambia a mano.
   const next = await api.create()
-  const [cover] = next.cards
-  const farewell = next.cards.at(-1)!
-  next.cards = [
-    { ...cover, title: script.titulo, text: '', entranceEffect: 'editorial' },
-    ...quotes.map(({ texto }, index): Card => ({ id: crypto.randomUUID(), kind: 'quote', title: '', text: texto, variant: variants[index].variante })),
-    farewell,
-  ]
+  next.cards = scriptEpisodeCards(next.cards[0], next.cards.at(-1)!, script.titulo, quotes)
   loadEditorEpisode(next)
   // No se guarda solo: el episodio queda pendiente para que Javier lo revise antes.
   changed()
@@ -821,7 +831,7 @@ button('add').addEventListener('click', () => {
   selected = Math.min(selected + 1, episode.cards.length - 1)
   const kind = get<HTMLSelectElement>('add-kind').value as MiddleKind
   // Una cita añadida a mano nace Grafito; la alternancia solo la propone Pegar guion.
-  episode.cards.splice(selected, 0, { id: crypto.randomUUID(), kind, title: '', text: '', ...(kind === 'quote' ? { variant: 'grafito' as const } : {}) })
+  episode.cards.splice(selected, 0, newMiddleCard(kind, crypto.randomUUID()))
   changed()
   renderEditor()
   ;(kind === 'quote' ? textInput : titleInput).focus()
@@ -887,6 +897,12 @@ get('palette').addEventListener('change', () => {
 get('camera-opening').addEventListener('change', () => {
   episode.appearance.cameraOpening = get<HTMLInputElement>('camera-opening').checked
   changed()
+})
+get('frame').addEventListener('change', () => {
+  if (get<HTMLInputElement>('frame').checked) episode.appearance.frame = 'vineta'
+  else delete episode.appearance.frame
+  changed()
+  renderPreview()
 })
 get('photo-focus').addEventListener('change', () => {
   const focus = get<HTMLSelectElement>('photo-focus').value
