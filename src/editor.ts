@@ -178,8 +178,14 @@ function updateControls() {
   }
 }
 
+// El proceso principal necesita saber si hay cambios para preguntar al cerrar la ventana.
+function setDirty(value: boolean) {
+  dirty = value
+  void api.setDirty(value).catch(() => {})
+}
+
 function changed() {
-  dirty = true
+  setDirty(true)
   notice('Cambios sin guardar.')
   updateControls()
 }
@@ -693,7 +699,7 @@ async function switchEpisode(id: string) {
 function loadEditorEpisode(next: Episode, id = '') {
   episode = next
   selected = 0
-  dirty = false
+  setDirty(false)
   removedAudio.clear()
   removedRanges.clear()
   clipKeys.clear()
@@ -909,17 +915,28 @@ action('delete-episode', async () => {
   await refreshEpisodes()
   notice('Episodio movido a la Papelera de Windows.')
 })
-action('save', async () => {
+async function saveEpisode() {
   await syncSongClips()
   await api.save(episode)
-  dirty = false
+  setDirty(false)
   notice('Episodio guardado.')
   await refreshEpisodes()
+}
+action('save', saveEpisode)
+// Al cerrar la ventana con cambios, «Guardar» guarda igual que el botón; si no se puede, la ventana no se cierra.
+api.onSaveRequest((id) => {
+  void (async () => {
+    let saved = false
+    if (audioLocked) notice('Termina o descarta la toma de audio antes de guardar.', true)
+    else if (busy) notice('Espera a que termine lo que está en curso y vuelve a cerrar.', true)
+    else await run(async () => { await saveEpisode(); saved = true })
+    await api.saveDone(id, saved)
+  })()
 })
 action('start', async () => {
   await syncSongClips()
   await api.start(episode)
-  dirty = false
+  setDirty(false)
   notice()
   await refreshEpisodes()
 })
@@ -1105,7 +1122,8 @@ for (const [id, direction] of [['text-smaller', -1], ['text-larger', 1]] as cons
     checkFit()
   })
 }
-window.addEventListener('beforeunload', (event) => { if (dirty || audioLocked) event.preventDefault() })
+// Los cambios sin guardar los pregunta el proceso principal al cerrar; aquí solo una toma de audio en curso.
+window.addEventListener('beforeunload', (event) => { if (audioLocked) event.preventDefault() })
 new ResizeObserver(checkFit).observe(preview)
 void document.fonts.ready.then(checkFit)
 
@@ -1116,6 +1134,8 @@ try {
   renderEditor()
   renderSession(await api.session())
   await refreshEpisodes()
+  const cleanup = await api.cleanupReport()
+  if (cleanup) notice(cleanup.message, cleanup.error)
 } catch (error) {
   notice(`No se pudo abrir Margen. ${(error as Error).message}`, true)
 }
