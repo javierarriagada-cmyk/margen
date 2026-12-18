@@ -283,7 +283,7 @@ export function setupSongPanel(host: SongPanelHost) {
     const wanted = which === 'start'
       ? { start: Math.max(0, Math.min(roundTenth(range.end - 0.1), value)), end: range.end }
       : { start: range.start, end: Math.min(songEnd(duration()), Math.max(roundTenth(range.start + 0.1), value)) }
-    // Tope de 11 s: el final no pasa de inicio + 11 s y, si el inicio va hacia atrás, el final lo acompaña.
+    // Tope de 9 s: el final no pasa de inicio + 9 s y, si el inicio va hacia atrás, el final lo acompaña.
     const { range: next, shortened } = limitRange(wanted)
     if (shortened) say(shortenedNotice(card))
     if (next.start === range.start && next.end === range.end) return
@@ -309,14 +309,14 @@ export function setupSongPanel(host: SongPanelHost) {
     redraw()
   }
 
-  // Tramo cerrado por M o por el tope de 11 s: avisa y pasa la selección a la siguiente tarjeta sin tramo.
+  // Tramo cerrado por M o por el tope de 9 s: avisa y pasa la selección a la siguiente tarjeta sin tramo.
   function closed() {
     const done = episode.cards.find((card) => card.songRange && card.id === selected)
     host.changed()
     if (done) say(mark.shortened ? shortenedNotice(done) : `Tramo de ${label(done)}: ${clock(done.songRange!.start)} a ${clock(done.songRange!.end)}.`)
   }
 
-  // Mientras suena con un inicio marcado, al llegar a inicio + 11 s el final se marca solo; la canción sigue.
+  // Mientras suena con un inicio marcado, al llegar a inicio + 9 s el final se marca solo; la canción sigue.
   function closeAtLimit() {
     if (adjusting || !source || !markAtLimit(mark, episode.cards, position(), duration())) return
     closed()
