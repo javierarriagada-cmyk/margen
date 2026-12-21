@@ -435,18 +435,18 @@ export function positionCard(node: HTMLElement, layout: CardLayout) {
   node.style.setProperty('--layout-scale', String(layout.width / layout.baseWidth))
 }
 
-// Palabras de un título, cada una en su caja para entrar por separado.
-// Íconos de la despedida, dibujados para Margen con trazo fino (24 × 24): campana, manos juntas y pulgar arriba.
+// Íconos de la despedida, dibujados para Margen con trazo fino (24 × 24): flecha de compartir, campana, manos juntas
+// y pulgar arriba.
 const farewellPaths: Readonly<Record<Exclude<FarewellIcon, 'none'>, readonly string[]>> = Object.freeze({
+  share: ['M13.4 5.2 20.8 12l-7.4 6.8v-4.2c-4.7-.1-7.8 1.4-10.2 4.6.6-5.6 4.1-9.3 10.2-9.9Z'],
   bell: ['M12 3.2v1.3', 'M6.4 16.6v-5a5.6 5.6 0 0 1 11.2 0v5l1.6 1.9H4.8Z', 'M10.1 20.6a2 2 0 0 0 3.8 0',
     'M3.4 9.2a8.6 8.6 0 0 1 2.2-4.1', 'M20.6 9.2a8.6 8.6 0 0 0-2.2-4.1'],
-  hands: ['M12 3.4c-1.5.7-2.4 2.8-2.6 5.3l-.3 3.6c-.9.7-1.8 1.6-2.4 2.6-.6.9-.4 2.1.4 2.8l2.3 1.9v1.6',
-    'M12 3.4c1.5.7 2.4 2.8 2.6 5.3l.3 3.6c.9.7 1.8 1.6 2.4 2.6.6.9.4 2.1-.4 2.8l-2.3 1.9v1.6', 'M12 3.4v14.8',
-    'M9.1 12.3c.9.3 1.5 1.1 1.6 2.2', 'M14.9 12.3c-.9.3-1.5 1.1-1.6 2.2'],
+  hands: ['M12 4.2v11.6', 'M12 4.2c-.4-1.5-2-1.5-2.3 0L7.6 12.6 3 17.4', 'M12 4.2c.4-1.5 2-1.5 2.3 0l2.1 8.4 4.6 4.8',
+    'M12 15.8 7.4 21', 'M12 15.8l4.6 5.2', 'M2 16.4 8.4 22', 'M22 16.4 15.6 22'],
   thumbs: ['M7.5 10.5H4.2v9.3h3.3Z', 'M7.5 10.5l3.6-6.3c1.1 0 2 .9 1.8 2.1l-.6 3.4h5.6a2 2 0 0 1 2 2.4l-1.3 6.2a2 2 0 0 1-2 1.5H7.5'],
 })
 
-// El ícono va pegado a la última palabra (espacio que no corta) y entra y sale como una palabra más del título.
+// El ícono va en la misma caja que la última palabra, para que nunca baje solo a otra línea, y entra y sale como una palabra más del título.
 function appendFarewellIcon(title: HTMLElement, icon: FarewellIcon) {
   if (icon === 'none') return
   const svgNs = 'http://www.w3.org/2000/svg'
@@ -458,14 +458,30 @@ function appendFarewellIcon(title: HTMLElement, icon: FarewellIcon) {
     path.setAttribute('d', d)
     svg.append(path)
   }
-  title.append('\u00a0')
-  part('span', `telon-word telon-icono telon-icono--${icon}`, title).append(svg)
+  const pair = part('span', 'telon-junto', title)
+  const last = [...title.querySelectorAll('.telon-word')].at(-1)
+  if (last) pair.append(last.closest('.telon-junto') ?? last, '\u00a0')
+  part('span', `telon-word telon-icono telon-icono--${icon}`, pair).append(svg)
 }
 
+// Palabras de un título, cada una en su caja para entrar por separado.
 function titleWords(title: HTMLElement, text: string, className: string) {
   for (const piece of text.split(/(\s+)/u)) {
     if (!piece.trim()) { title.append(piece); continue }
     part('span', className, title, piece)
+  }
+}
+
+// Una palabra de una sola letra («y», «a») no queda colgando al final de la línea: va en la misma caja que la que sigue.
+function joinShortWords(title: HTMLElement) {
+  for (const word of [...title.querySelectorAll('.telon-word')]) {
+    const next = word.nextElementSibling
+    if (!/^\p{L}$/u.test(word.textContent ?? '') || !next || (word.nextSibling?.textContent ?? '').includes('\n')) continue
+    const pair = document.createElement('span')
+    pair.className = 'telon-junto'
+    word.replaceWith(pair)
+    pair.nextSibling?.remove()
+    pair.append(word, '\u00a0', next)
   }
 }
 
@@ -522,6 +538,7 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
     if (telon) {
       title.replaceChildren()
       titleWords(title, card.title, 'telon-word')
+      joinShortWords(title)
       appendFarewellIcon(title, farewellIcon(card))
     }
     node.append(title)

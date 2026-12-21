@@ -111,10 +111,11 @@ test('the farewell thanks for watching and sharing and ends with an icon chosen 
   const episode = newEpisode()
   const [cover, farewell] = episode.cards
   assert.equal(farewell.title, 'Gracias por acompañarme, y por compartir este video')
-  // Sin ícono guardado, la despedida termina con la campana, también en los episodios anteriores.
-  assert.equal(farewell.farewellIcon, undefined)
-  assert.equal(farewellIcon(farewell), 'bell')
-  for (const icon of ['bell', 'hands', 'thumbs', 'none']) {
+  // Un episodio nuevo termina con la flecha de compartir, como dice su frase.
+  assert.equal(farewell.farewellIcon, 'share')
+  // Una despedida guardada antes de que existiera el ícono sigue sin ninguno.
+  assert.equal(farewellIcon({ ...farewell, farewellIcon: undefined }), 'none')
+  for (const icon of ['share', 'bell', 'hands', 'thumbs', 'none']) {
     await store.save({ ...episode, cards: [cover, { ...farewell, farewellIcon: icon }] })
     assert.equal(farewellIcon((await store.load(episode.id)).cards[1]), icon)
   }

@@ -38,7 +38,7 @@ export function newEpisode(): Episode {
   return {
     version: 1, id: randomUUID(), appearance: { size: 36, opacity: 78 }, cards: [
       { id: randomUUID(), kind: 'cover', title: '', text: '', entranceEffect: 'apertura' },
-      { id: randomUUID(), kind: 'farewell', title: 'Gracias por acompañarme, y por compartir este video', text: '' },
+      { id: randomUUID(), kind: 'farewell', title: 'Gracias por acompañarme, y por compartir este video', text: '', farewellIcon: 'share' },
     ],
   }
 }
