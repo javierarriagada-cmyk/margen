@@ -1,15 +1,16 @@
 import { clearCard, positionCard, setCardVisibility, setFrame, setFrameQuote, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
 import type { CardView } from './card.js'
-import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, farewellIcon, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange } from './model.js'
+import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, farewellIcon, farewellLayout, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange, withFarewellLayout } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
 import { clock, prepareSong, setupSongPanel, songClip } from './song-panel.js'
 import { clipKey, maxRangeSeconds, songTargets } from './song.js'
 import { enablePreviewLayout } from './preview-layout.js'
+import { markEndScreen } from './end-screen-guides.js'
 import { buildScript } from './script-import.js'
 import type { GuionImportado, Propuesta } from './script-import.js'
 import { newMiddleCard, scriptEpisodeCards } from './script-episode.js'
 import { scriptFragments } from './script-html.js'
-import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, FarewellIcon, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo, SongRange } from './model.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, FarewellIcon, FarewellLayout, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo, SongRange } from './model.js'
 
 declare global { interface Window { margen: MargenApi } }
 
@@ -37,6 +38,8 @@ let busy = false
 let audioLocked = false
 let session: SessionInfo | undefined
 let previewCard: HTMLElement | null = null
+// Marcas de los espacios de la pantalla final en la vista previa, para medir si la frase los invade (encargo 10).
+let endScreenMarks: HTMLElement[] = []
 let previewView: CardView | null = null
 let linkedView: CardView | null = null
 let attachedPreview: { audio: HTMLAudioElement; url: string } | null = null
@@ -284,9 +287,18 @@ function checkFit() {
   if (previewCard && (previewCard.classList.contains('cover-apertura') || previewCard.classList.contains('telon'))) {
     // Se mide cada parte y no la tarjeta: con su alto máximo, lo que no cabe cae fuera de ella sin agrandarla.
     const screen = previewOutput.getBoundingClientRect()
+    // En la pantalla final la frase crece hacia arriba y hacia abajo desde el centro del círculo, así que también
+    // desborda si sale por arriba o si pisa uno de los dos espacios de YouTube: ahí la taparía el video o el botón.
+    const endScreen = previewCard.classList.contains('pantalla-final')
+    const slots = endScreen ? endScreenMarks.map(slot => slot.getBoundingClientRect()) : []
     get('overflow').hidden = [...previewCard.children].every(part => {
+      if (part.classList.contains('preview-resize')) return true
       const box = part.getBoundingClientRect()
-      return box.bottom <= screen.bottom + 1 && box.right <= screen.right + 1
+      if (!box.width && !box.height) return true
+      const inside = box.bottom <= screen.bottom + 1 && box.right <= screen.right + 1 &&
+        (!endScreen || (box.top >= screen.top - 1 && box.left >= screen.left - 1))
+      return inside && slots.every(slot => box.right <= slot.left + 1 || box.left >= slot.right - 1 ||
+        box.bottom <= slot.top + 1 || box.top >= slot.bottom - 1)
     })
     return
   }
@@ -308,6 +320,8 @@ function renderPreview(animated = false) {
   })
   previewView = view
   previewCard = view.node
+  // Los espacios de la pantalla final se marcan solo mientras se edita; en grabación la vista previa copia a OBS.
+  endScreenMarks = stage ? [] : markEndScreen(view.node.parentElement, card)
   // El marco del episodio, debajo de la tarjeta, como en OBS.
   setFrame(preview, stage?.appearance ?? episode.appearance, false)
   setFrameQuote(preview, card.kind === 'quote' && !stage?.hidden)
@@ -551,6 +565,9 @@ function renderEditor(rebuild = true) {
   button('restore-video-layout').hidden = card.kind !== 'quote' || !card.video
   get('entrance-effect-field').hidden = !['cover', 'image', 'video'].includes(card.kind)
   get('farewell-icon-field').hidden = card.kind !== 'farewell'
+  get('farewell-layout-field').hidden = card.kind !== 'farewell'
+  get<HTMLSelectElement>('farewell-layout').value = farewellLayout(card)
+  get('farewell-layout-help').hidden = card.kind !== 'farewell' || farewellLayout(card) !== 'pantalla-final'
   get<HTMLSelectElement>('farewell-icon').value = farewellIcon(card)
   get<HTMLSelectElement>('entrance-effect').value = entranceEffect(card)
   button('paste-text').hidden = card.kind !== 'quote'
@@ -1051,6 +1068,15 @@ button('restore-video-layout').addEventListener('click', () => {
 get<HTMLSelectElement>('farewell-icon').addEventListener('change', (event) => {
   current().farewellIcon = (event.target as HTMLSelectElement).value as FarewellIcon
   changed()
+  clearCard(previewPrimary, false)
+  renderPreview(true)
+})
+// Cambiar de composición conserva la frase, la firma, el ícono y la letra, quita la posición manual (que era para la
+// otra composición) y repite la entrada para ver la despedida en su nuevo lugar.
+get<HTMLSelectElement>('farewell-layout').addEventListener('change', (event) => {
+  episode.cards[selected] = withFarewellLayout(current(), (event.target as HTMLSelectElement).value as FarewellLayout)
+  changed()
+  renderEditor(false)
   clearCard(previewPrimary, false)
   renderPreview(true)
 })

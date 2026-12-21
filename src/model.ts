@@ -25,6 +25,21 @@ export const variantWidth: Readonly<Record<QuoteVariant, number>> = Object.freez
 // compartir, que es lo que dice su frase; los guardados antes de que existiera no llevan ninguno.
 export const farewellIcons = { share: 'Compartir', bell: 'Campana', hands: 'Manos', thumbs: 'Pulgar arriba', none: 'Sin ícono' } as const
 export type FarewellIcon = keyof typeof farewellIcons
+// Composición de la despedida (encargo 10). «Cierre de telón» es la de siempre, abajo a la izquierda. «Pantalla final
+// de YouTube» deja libres, a la izquierda, los dos espacios donde YouTube Studio pone el video recomendado y el botón
+// de suscribirse, y lleva la frase a la derecha del círculo. Los episodios nuevos parten con la pantalla final; una
+// despedida guardada sin el dato sigue como cierre de telón, para que ningún episodio ya grabado cambie de aspecto.
+export const farewellLayouts = { 'pantalla-final': 'Pantalla final de YouTube', telon: 'Cierre de telón' } as const
+export type FarewellLayout = keyof typeof farewellLayouts
+// Espacios de la pantalla final en porcentaje del lienzo 16:9 (ancho y x sobre el ancho; alto e y sobre el alto).
+// El del botón de suscribirse es un círculo: 10 % del ancho son 17,78 % del alto. ui/card.css repite estas cifras para
+// la frase y el velo; aquí viven para marcar los espacios en la vista previa y para medir si la frase los invade.
+export const endScreenSlots = Object.freeze({
+  video: Object.freeze({ x: 5, y: 12, width: 36, height: 36, label: 'Video recomendado' }),
+  subscribe: Object.freeze({ x: 5, y: 58, width: 10, height: 17.78, label: 'Suscribirse' }),
+})
+// La frase va a la derecha del círculo, con su centro a la altura del centro del círculo (58 + 17,78 / 2 = 66,9 %).
+export const endScreenPhrase = Object.freeze({ x: 17, width: 30, centerY: 66.9 })
 export const textOpacityRange = { min: 0, max: 100 } as const
 export type PhotoFocus = 'left' | 'center' | 'right' | 'top' | 'bottom'
 
@@ -54,6 +69,7 @@ export type Card = {
   textOpacity?: number;
   songRange?: SongRange;
   farewellIcon?: FarewellIcon;
+  farewellLayout?: FarewellLayout;
 }
 export function validHighlight(text: string, range: QuoteHighlight | undefined): range is QuoteHighlight {
   return !!range && Number.isInteger(range.start) && Number.isInteger(range.end) &&
@@ -70,6 +86,15 @@ export function cardOpacity(card: Card, appearance: Appearance) {
 export function farewellIcon(card: Card): FarewellIcon {
   return card.farewellIcon && Object.hasOwn(farewellIcons, card.farewellIcon) ? card.farewellIcon : 'none'
 }
+export function farewellLayout(card: Card): FarewellLayout {
+  return card.farewellLayout && Object.hasOwn(farewellLayouts, card.farewellLayout) ? card.farewellLayout : 'telon'
+}
+// Cambiar de composición conserva la frase, la firma, el ícono y el tamaño de letra, y quita la posición manual: esa
+// posición se ajustó para la otra composición, y dejarla escondería la nueva en el lugar viejo.
+export function withFarewellLayout(card: Card, layout: FarewellLayout): Card {
+  const { layout: _manual, ...rest } = card
+  return { ...rest, farewellLayout: layout }
+}
 export function entranceEffect(card: Card): EntranceEffect { return card.entranceEffect ?? card.coverEffect ?? 'fade' }
 export function companionCard(card: Card, appearance: Appearance): Card {
   return { id: card.id, kind: 'video', title: '', text: '', video: card.video, opacity: card.opacity,
@@ -81,7 +106,8 @@ export const layoutWidth = { min: 20, max: 65 } as const
 export function standardWidth(card: Card, appearance: Appearance) {
   const scaled = (width: number) => Math.round(Math.min(layoutWidth.max, Math.max(layoutWidth.min, width * appearance.size / 36)) * 100) / 100
   if (card.kind === 'cover') return entranceEffect(card) === 'apertura' ? scaled(52) : Math.min(50, appearance.size + 12)
-  if (card.kind === 'farewell') return scaled(40)
+  // La pantalla final no escala con el ancho del episodio: sus espacios son fijos y la frase tiene que caber entre ellos.
+  if (card.kind === 'farewell') return farewellLayout(card) === 'pantalla-final' ? endScreenPhrase.width : scaled(40)
   if (card.kind === 'quote') return quoteWidth(quoteVariant(card), appearance.size)
   return appearance.size
 }

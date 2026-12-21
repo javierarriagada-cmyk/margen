@@ -63,6 +63,11 @@
         <div class="slider-label"><label for="text-opacity">Opacidad de la letra</label><output id="text-opacity-value" for="text-opacity"></output></div>
         <input id="text-opacity" type="range" min="30" max="100" value="100">
       </div>
+      <div id="farewell-layout-field" class="field" hidden>
+        <label for="farewell-layout">Composición</label>
+        <select id="farewell-layout" aria-describedby="farewell-layout-help"><option value="telon">Cierre de telón</option><option value="pantalla-final">Pantalla final de YouTube</option></select>
+        <p id="farewell-layout-help" class="farewell-layout-help" hidden>Deja esta tarjeta en pantalla entre 5 y 20 segundos al terminar el video. Después, en YouTube Studio, agrega el video recomendado y el botón de suscribirse en los espacios marcados.</p>
+      </div>
       <div id="farewell-icon-field" class="field" hidden>
         <label for="farewell-icon">Ícono al final de la frase</label>
         <select id="farewell-icon"><option value="share">Compartir</option><option value="bell">Campana</option><option value="hands">Manos</option><option value="thumbs">Pulgar arriba</option><option value="none">Sin ícono</option></select>
