@@ -1,6 +1,6 @@
 import { clearCard, positionCard, setCardVisibility, setFrame, setFrameQuote, setQuoteHighlight, setSpeakerPlaying, showCard, updateCardProgress } from './card.js'
 import type { CardView } from './card.js'
-import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange } from './model.js'
+import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, farewellIcon, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
 import { clock, prepareSong, setupSongPanel, songClip } from './song-panel.js'
 import { clipKey, maxRangeSeconds, songTargets } from './song.js'
@@ -9,7 +9,7 @@ import { buildScript } from './script-import.js'
 import type { GuionImportado, Propuesta } from './script-import.js'
 import { newMiddleCard, scriptEpisodeCards } from './script-episode.js'
 import { scriptFragments } from './script-html.js'
-import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo, SongRange } from './model.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, FarewellIcon, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo, SongRange } from './model.js'
 
 declare global { interface Window { margen: MargenApi } }
 
@@ -550,6 +550,8 @@ function renderEditor(rebuild = true) {
   button('remove-video').hidden = !card.video
   button('restore-video-layout').hidden = card.kind !== 'quote' || !card.video
   get('entrance-effect-field').hidden = !['cover', 'image', 'video'].includes(card.kind)
+  get('farewell-icon-field').hidden = card.kind !== 'farewell'
+  get<HTMLSelectElement>('farewell-icon').value = farewellIcon(card)
   get<HTMLSelectElement>('entrance-effect').value = entranceEffect(card)
   button('paste-text').hidden = card.kind !== 'quote'
   get('audio-name').textContent = card.songRange
@@ -1044,6 +1046,13 @@ button('restore-video-layout').addEventListener('click', () => {
   delete current().videoLayout
   changed()
   renderPreview()
+})
+// Elegir el ícono repite la entrada de la despedida en la vista previa, para ver cómo llega al final de la frase.
+get<HTMLSelectElement>('farewell-icon').addEventListener('change', (event) => {
+  current().farewellIcon = (event.target as HTMLSelectElement).value as FarewellIcon
+  changed()
+  clearCard(previewPrimary, false)
+  renderPreview(true)
 })
 get<HTMLSelectElement>('entrance-effect').addEventListener('change', (event) => {
   current().entranceEffect = (event.target as HTMLSelectElement).value as EntranceEffect

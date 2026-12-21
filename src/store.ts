@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, basename, dirname, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { audioTypes, effectKinds, entranceEffects, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
+import { audioTypes, effectKinds, entranceEffects, farewellIcons, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
 import type { AudioAsset, Episode, EpisodeSong, EpisodeSummary, ImageAsset, MediaAsset, SongRange, VideoAsset } from './model.js'
 import { clipKey, decodePeaks, maxRangeSeconds, shortenLongRanges, validGain, validSongRange } from './song.js'
 
@@ -38,7 +38,7 @@ export function newEpisode(): Episode {
   return {
     version: 1, id: randomUUID(), appearance: { size: 36, opacity: 78 }, cards: [
       { id: randomUUID(), kind: 'cover', title: '', text: '', entranceEffect: 'apertura' },
-      { id: randomUUID(), kind: 'farewell', title: 'Gracias por acompañarme', text: '' },
+      { id: randomUUID(), kind: 'farewell', title: 'Gracias por acompañarme, y por compartir este video', text: '' },
     ],
   }
 }
@@ -94,6 +94,9 @@ export function validate(episode: Episode) {
     }
     if (card.photoFocus !== undefined && (card.kind !== 'image' || !['left', 'center', 'right', 'top', 'bottom'].includes(card.photoFocus))) {
       throw new Error('El punto de acercamiento de la imagen no es válido.')
+    }
+    if (card.farewellIcon !== undefined && (card.kind !== 'farewell' || !Object.hasOwn(farewellIcons, card.farewellIcon))) {
+      throw new Error('El ícono de la despedida no es válido.')
     }
     if (card.entranceEffect === 'editorial' && card.kind !== 'cover') throw new Error('El título por capas requiere una portada.')
     if ((card.coverEffect === 'gallery' || card.entranceEffect === 'gallery') && card.kind !== 'image' && card.kind !== 'video') {

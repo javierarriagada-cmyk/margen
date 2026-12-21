@@ -21,6 +21,9 @@ export type QuoteVariant = keyof typeof quoteVariants
 export const variantOpacity: Readonly<Record<QuoteVariant, number>> = Object.freeze({ grafito: 72, verso: 50, pagina: 80, epigrafe: 74, cierre: 80 })
 // Ancho de cada variante en cqw con el ancho predeterminado del episodio (36). Escala con ese ajuste.
 export const variantWidth: Readonly<Record<QuoteVariant, number>> = Object.freeze({ grafito: 34, verso: 37, pagina: 33, epigrafe: 40, cierre: 46 })
+// Ícono que la despedida dibuja al final de su frase, en ocre, como una palabra más. Sin valor, la campana.
+export const farewellIcons = { bell: 'Campana', hands: 'Manos', thumbs: 'Pulgar arriba', none: 'Sin ícono' } as const
+export type FarewellIcon = keyof typeof farewellIcons
 export const textOpacityRange = { min: 0, max: 100 } as const
 export type PhotoFocus = 'left' | 'center' | 'right' | 'top' | 'bottom'
 
@@ -49,6 +52,7 @@ export type Card = {
   variant?: QuoteVariant;
   textOpacity?: number;
   songRange?: SongRange;
+  farewellIcon?: FarewellIcon;
 }
 export function validHighlight(text: string, range: QuoteHighlight | undefined): range is QuoteHighlight {
   return !!range && Number.isInteger(range.start) && Number.isInteger(range.end) &&
@@ -61,6 +65,9 @@ export function quoteWidth(variant: QuoteVariant, size: number) {
 // Opacidad del fondo de una tarjeta: la propia, o la de su variante si es una cita, o la del episodio.
 export function cardOpacity(card: Card, appearance: Appearance) {
   return card.opacity ?? (card.kind === 'quote' ? variantOpacity[quoteVariant(card)] : appearance.opacity)
+}
+export function farewellIcon(card: Card): FarewellIcon {
+  return card.farewellIcon && Object.hasOwn(farewellIcons, card.farewellIcon) ? card.farewellIcon : 'bell'
 }
 export function entranceEffect(card: Card): EntranceEffect { return card.entranceEffect ?? card.coverEffect ?? 'fade' }
 export function companionCard(card: Card, appearance: Appearance): Card {

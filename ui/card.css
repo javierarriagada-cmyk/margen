@@ -309,6 +309,13 @@
   color: rgb(var(--q-marfil)); text-wrap: balance; text-shadow: 0 0 .3em rgb(0 0 0 / .45);
 }
 .telon-word { display: inline-block; max-width: 100%; }
+/* Ícono al final de la frase: en ocre claro, a la altura de las minúsculas, con la misma sombra que la letra. */
+.telon-icono { white-space: nowrap; }
+.telon-icono svg {
+  width: .9em; height: .9em; vertical-align: -.1em; overflow: visible;
+  fill: none; stroke: rgb(var(--q-ocre-claro)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 .12em rgb(0 0 0 / .55));
+}
 .card.telon .telon-firma {
   margin-top: calc(1.2 * var(--unit));
   font: 600 calc(.78 * var(--type-unit)) / 1.5 Inter, sans-serif; letter-spacing: .26em; text-transform: uppercase;

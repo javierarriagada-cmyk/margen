@@ -1,5 +1,5 @@
-import { cardOpacity, entranceEffect, kinds, quoteVariant, quoteWidth, standardWidth, validHighlight } from './model.js'
-import type { Appearance, Card, CardLayout, QuoteHighlight } from './model.js'
+import { cardOpacity, entranceEffect, farewellIcon, kinds, quoteVariant, quoteWidth, standardWidth, validHighlight } from './model.js'
+import type { Appearance, Card, CardLayout, FarewellIcon, QuoteHighlight } from './model.js'
 
 export type CardView = {
   node: HTMLElement; image: HTMLImageElement | null; video: HTMLVideoElement | null; speaker: HTMLButtonElement | null;
@@ -436,6 +436,32 @@ export function positionCard(node: HTMLElement, layout: CardLayout) {
 }
 
 // Palabras de un título, cada una en su caja para entrar por separado.
+// Íconos de la despedida, dibujados para Margen con trazo fino (24 × 24): campana, manos juntas y pulgar arriba.
+const farewellPaths: Readonly<Record<Exclude<FarewellIcon, 'none'>, readonly string[]>> = Object.freeze({
+  bell: ['M12 3.2v1.3', 'M6.4 16.6v-5a5.6 5.6 0 0 1 11.2 0v5l1.6 1.9H4.8Z', 'M10.1 20.6a2 2 0 0 0 3.8 0',
+    'M3.4 9.2a8.6 8.6 0 0 1 2.2-4.1', 'M20.6 9.2a8.6 8.6 0 0 0-2.2-4.1'],
+  hands: ['M12 3.4c-1.5.7-2.4 2.8-2.6 5.3l-.3 3.6c-.9.7-1.8 1.6-2.4 2.6-.6.9-.4 2.1.4 2.8l2.3 1.9v1.6',
+    'M12 3.4c1.5.7 2.4 2.8 2.6 5.3l.3 3.6c.9.7 1.8 1.6 2.4 2.6.6.9.4 2.1-.4 2.8l-2.3 1.9v1.6', 'M12 3.4v14.8',
+    'M9.1 12.3c.9.3 1.5 1.1 1.6 2.2', 'M14.9 12.3c-.9.3-1.5 1.1-1.6 2.2'],
+  thumbs: ['M7.5 10.5H4.2v9.3h3.3Z', 'M7.5 10.5l3.6-6.3c1.1 0 2 .9 1.8 2.1l-.6 3.4h5.6a2 2 0 0 1 2 2.4l-1.3 6.2a2 2 0 0 1-2 1.5H7.5'],
+})
+
+// El ícono va pegado a la última palabra (espacio que no corta) y entra y sale como una palabra más del título.
+function appendFarewellIcon(title: HTMLElement, icon: FarewellIcon) {
+  if (icon === 'none') return
+  const svgNs = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNs, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  for (const d of farewellPaths[icon]) {
+    const path = document.createElementNS(svgNs, 'path')
+    path.setAttribute('d', d)
+    svg.append(path)
+  }
+  title.append('\u00a0')
+  part('span', `telon-word telon-icono telon-icono--${icon}`, title).append(svg)
+}
+
 function titleWords(title: HTMLElement, text: string, className: string) {
   for (const piece of text.split(/(\s+)/u)) {
     if (!piece.trim()) { title.append(piece); continue }
@@ -496,6 +522,7 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
     if (telon) {
       title.replaceChildren()
       titleWords(title, card.title, 'telon-word')
+      appendFarewellIcon(title, farewellIcon(card))
     }
     node.append(title)
   }
