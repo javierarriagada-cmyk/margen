@@ -199,7 +199,7 @@ async function start() {
     return report
   })
   handle('episodes:list', () => store.list())
-  handle('episodes:open', (id: string) => store.load(id))
+  handle('episodes:open', (id: string) => store.open(id))
   handle('episodes:save', (episode: Episode) => store.save(episode))
   handle('episodes:delete', async (id: string, dirty: boolean) => {
     if (recording.info.active) throw new Error('Vuelve al editor para eliminar el episodio.')

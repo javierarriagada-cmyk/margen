@@ -3,7 +3,7 @@ import type { CardView } from './card.js'
 import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
 import { clock, prepareSong, setupSongPanel, songClip } from './song-panel.js'
-import { clipKey, songTargets } from './song.js'
+import { clipKey, maxRangeSeconds, songTargets } from './song.js'
 import { enablePreviewLayout } from './preview-layout.js'
 import { buildScript } from './script-import.js'
 import type { GuionImportado, Propuesta } from './script-import.js'
@@ -689,14 +689,20 @@ async function switchEpisode(id: string) {
     return
   }
   let next: Episode
-  try { next = await (id ? api.open(id) : api.create()) } catch (error) {
+  let shortened: string[] = []
+  try {
+    if (id) ({ episode: next, shortened } = await api.open(id))
+    else next = await api.create()
+  } catch (error) {
     episodes.value = [...episodes.options].some((option) => option.value === episode.id) ? episode.id : ''
     throw error
   }
-  loadEditorEpisode(next, id)
+  loadEditorEpisode(next, id, shortened)
 }
 
-function loadEditorEpisode(next: Episode, id = '') {
+// shortened: tarjetas cuyo tramo se guardó con un tope más alto y llegó acortado a inicio + 7 s. Su WAV sigue
+// siendo el largo, así que no entra en clipKeys: se regenera al cerrar el panel, al guardar o al grabar.
+function loadEditorEpisode(next: Episode, id = '', shortened: string[] = []) {
   episode = next
   selected = 0
   setDirty(false)
@@ -704,9 +710,15 @@ function loadEditorEpisode(next: Episode, id = '') {
   removedRanges.clear()
   clipKeys.clear()
   // Un tramo guardado trae su WAV: el almacén ya comprobó que corresponden.
-  for (const card of episode.cards) if (card.songRange && card.audio) clipKeys.set(card.id, clipKey(card.songRange, episode.song?.gain ?? 0))
+  for (const card of episode.cards) {
+    if (card.songRange && card.audio && !shortened.includes(card.id)) clipKeys.set(card.id, clipKey(card.songRange, episode.song?.gain ?? 0))
+  }
   episodes.value = id
-  notice()
+  const cut = episode.cards.filter((card) => shortened.includes(card.id))
+  if (cut.length) {
+    setDirty(true)
+    notice(`${cut.length === 1 ? 'Tramo acortado' : 'Tramos acortados'} a ${maxRangeSeconds} s: ${cut.map(songCardName).join(', ')}. Guarda el episodio para conservar el cambio.`)
+  } else notice()
   renderEditor()
 }
 

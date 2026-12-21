@@ -4,7 +4,7 @@ import { join, basename, dirname, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { audioTypes, effectKinds, entranceEffects, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
 import type { AudioAsset, Episode, EpisodeSong, EpisodeSummary, ImageAsset, MediaAsset, SongRange, VideoAsset } from './model.js'
-import { clipKey, decodePeaks, validGain, validSongRange } from './song.js'
+import { clipKey, decodePeaks, maxRangeSeconds, shortenLongRanges, validGain, validSongRange } from './song.js'
 
 const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const validPeaks = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.peaks$/
@@ -130,7 +130,7 @@ export function validate(episode: Episode) {
     }
     if (card.songRange !== undefined) {
       if ((card.kind !== 'quote' && card.kind !== 'cover') || !episode.song) throw new Error('Un tramo de canción requiere una cita o la portada de un episodio con canción.')
-      if (!validSongRange(card.songRange, episode.song.duration)) throw new Error('Un tramo de la canción no es válido: revisa que el final quede después del inicio, dentro de la canción y a no más de 9 s del inicio.')
+      if (!validSongRange(card.songRange, episode.song.duration)) throw new Error(`Un tramo de la canción no es válido: revisa que el final quede después del inicio, dentro de la canción y a no más de ${maxRangeSeconds} s del inicio.`)
       if (!card.audio) throw new Error('Falta el audio de un tramo de la canción.')
     }
     if (card.audio !== undefined) {
@@ -410,10 +410,17 @@ export class EpisodeStore {
   }
 
   async load(id: string): Promise<Episode> {
+    return (await this.open(id)).episode
+  }
+
+  // Abre un episodio para el editor. Los tramos guardados con un tope más alto llegan acortados a 7 s y se listan
+  // en shortened (identificadores de tarjeta) para que el editor regenere su WAV y pida guardar.
+  async open(id: string): Promise<{ episode: Episode; shortened: string[] }> {
     const episode = JSON.parse(await readFile(join(this.folder(id), 'episode.json'), 'utf8')) as Episode
+    const shortened = shortenLongRanges(episode?.cards).map((card) => card.id)
     validate(episode)
     if (episode.id !== id) throw new Error('El identificador del episodio no coincide con su carpeta.')
-    return episode
+    return { episode, shortened }
   }
 
   // Comprueba que el WAV de un tramo sea el de ese tramo: mismo largo en muestras y, si se generó en esta sesión,

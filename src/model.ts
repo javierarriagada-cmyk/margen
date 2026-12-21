@@ -106,7 +106,7 @@ export type RemotePairing = { address: string; code: string }
 export interface MargenApi {
   create(): Promise<Episode>
   list(): Promise<EpisodeSummary[]>
-  open(id: string): Promise<Episode>
+  open(id: string): Promise<{ episode: Episode; shortened: string[] }>
   save(episode: Episode): Promise<void>
   deleteEpisode(id: string, dirty: boolean): Promise<boolean>
   importAudio(id: string): Promise<AudioAsset | null>

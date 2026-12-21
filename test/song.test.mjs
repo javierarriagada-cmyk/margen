@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -72,13 +72,13 @@ test('the M key alternates start and end and moves to the next card without a ra
   assert.deepEqual(cards[0].songRange, { start: 4.7, end: 8 })
   assert.equal(state.target, 'q1')
   pressMark(state, cards, 10, 120)
-  pressMark(state, cards, 18, 120)
-  assert.deepEqual(cards[1].songRange, { start: 9.7, end: 18 })
+  pressMark(state, cards, 16, 120)
+  assert.deepEqual(cards[1].songRange, { start: 9.7, end: 16 })
   // Salta la cita que ya tiene tramo y el concepto, que no se marca.
   assert.equal(state.target, 'q3')
   pressMark(state, cards, 60, 120)
-  pressMark(state, cards, 68, 120)
-  assert.deepEqual(cards[4].songRange, { start: 59.7, end: 68 })
+  pressMark(state, cards, 66, 120)
+  assert.deepEqual(cards[4].songRange, { start: 59.7, end: 66 })
   assert.equal(state.target, undefined)
   // Elegir una tarjeta en la lista rehace su tramo.
   state.target = 'q2'
@@ -111,7 +111,7 @@ function songEpisode() {
   const episode = newEpisode()
   episode.song = { asset: { id: crypto.randomUUID(), name: 'Canción.mp3', extension: 'mp3' }, peaks: `${crypto.randomUUID()}.peaks`, duration: 600.04 }
   episode.cards.splice(1, 0, {
-    id: crypto.randomUUID(), kind: 'quote', title: '', text: 'Una cita', songRange: { start: 12.3, end: 20 },
+    id: crypto.randomUUID(), kind: 'quote', title: '', text: 'Una cita', songRange: { start: 12.3, end: 19 },
     audio: { id: crypto.randomUUID(), name: 'Tramo de la canción.wav', extension: 'wav' },
   })
   return episode
@@ -135,7 +135,7 @@ test('validation rejects ranges that end before they start, negatives and ranges
   assert.throws(broken((_, card) => { card.songRange = { start: -0.1, end: 2 } }), /tramo/)
   assert.throws(broken((_, card) => { card.songRange = { start: 500, end: 600.2 } }), /tramo/)
   assert.throws(broken((_, card) => { card.songRange = { start: 1.25, end: 2 } }), /tramo/)
-  assert.doesNotThrow(broken((_, card) => { card.songRange = { start: 592, end: songEnd(600.04) } }))
+  assert.doesNotThrow(broken((_, card) => { card.songRange = { start: 594, end: songEnd(600.04) } }))
   assert.throws(broken((episode) => { delete episode.song }), /canción/)
   assert.throws(broken((_, card) => { delete card.audio }), /audio/)
   assert.throws(broken((episode) => { episode.song.duration = -1 }), /canción/)
@@ -321,61 +321,86 @@ test('a move of less than 4 px is a click and dragging never takes the view past
   }
 })
 
-// Encargo 7: ningún tramo de la canción pasa de 9 s (antes 11).
+// Encargo 7: ningún tramo de la canción pasa de 7 s (11 hasta el 18-12-2026, 9 hasta el 21-12-2026).
 const markCards = () => [
   { id: 'q1', kind: 'quote', title: '', text: 'Primera' },
   { id: 'q2', kind: 'quote', title: '', text: 'Segunda' },
 ]
 
-test('a second M later than start + 9 s ends the range at start + 9 s', () => {
-  assert.equal(maxRangeSeconds, 9)
+test('a second M later than start + 7 s ends the range at start + 7 s', () => {
+  assert.equal(maxRangeSeconds, 7)
   const cards = markCards()
   const state = { target: 'q1' }
   pressMark(state, cards, 10.3, 120)
   assert.equal(state.pending, 10)
   assert.equal(pressMark(state, cards, 25, 120), 'end')
-  assert.deepEqual(cards[0].songRange, { start: 10, end: 19 })
+  assert.deepEqual(cards[0].songRange, { start: 10, end: 17 })
   assert.equal(state.shortened, true)
   assert.equal(state.target, 'q2')
-  // Una segunda M dentro de los 9 s no se acorta.
+  // Una segunda M justo a los 7 s no se acorta.
   pressMark(state, cards, 40.3, 120)
   pressMark(state, cards, 47, 120)
   assert.deepEqual(cards[1].songRange, { start: 40, end: 47 })
   assert.equal(state.shortened, false)
 })
 
-test('without a second M, reaching start + 9 s closes the range there and moves to the next card', () => {
+test('without a second M, reaching start + 7 s closes the range there and moves to the next card', () => {
   const cards = markCards()
   const state = { target: 'q1' }
   assert.equal(markAtLimit(state, cards, 15, 120), false)
   pressMark(state, cards, 10.3, 120)
-  assert.equal(markAtLimit(state, cards, 18.95, 120), false)
+  assert.equal(markAtLimit(state, cards, 16.95, 120), false)
   assert.equal(cards[0].songRange, undefined)
-  assert.equal(markAtLimit(state, cards, 19.02, 120), true)
-  assert.deepEqual(cards[0].songRange, { start: 10, end: 19 })
+  assert.equal(markAtLimit(state, cards, 17.02, 120), true)
+  assert.deepEqual(cards[0].songRange, { start: 10, end: 17 })
   assert.equal(state.pending, undefined)
   assert.equal(state.target, 'q2')
   assert.equal(state.shortened, true)
   assert.equal(markAtLimit(state, cards, 22, 120), false)
 })
 
-test('moving or typing an edge never leaves a range longer than 9 s', () => {
+test('moving or typing an edge never leaves a range longer than 7 s', () => {
   // Final arrastrado o escrito en 30,0 con inicio 10,0.
-  assert.deepEqual(limitRange({ start: 10, end: 30 }), { range: { start: 10, end: 19 }, shortened: true })
-  // Inicio movido de 10,0 a 5,0 con final 19,0: el final lo acompaña.
-  assert.deepEqual(limitRange({ start: 5, end: 19 }), { range: { start: 5, end: 14 }, shortened: true })
-  assert.deepEqual(limitRange({ start: 10, end: 19 }), { range: { start: 10, end: 19 }, shortened: false })
-  assert.deepEqual(limitRange({ start: 0.3, end: 12 }), { range: { start: 0.3, end: 9.3 }, shortened: true })
+  assert.deepEqual(limitRange({ start: 10, end: 30 }), { range: { start: 10, end: 17 }, shortened: true })
+  // Inicio movido de 10,0 a 5,0 con final 17,0: el final lo acompaña.
+  assert.deepEqual(limitRange({ start: 5, end: 17 }), { range: { start: 5, end: 12 }, shortened: true })
+  assert.deepEqual(limitRange({ start: 10, end: 17 }), { range: { start: 10, end: 17 }, shortened: false })
+  assert.deepEqual(limitRange({ start: 0.3, end: 12 }), { range: { start: 0.3, end: 7.3 }, shortened: true })
 })
 
-test('a range of exactly 9.0 s is accepted and one of 9.1 s is rejected when saving', async (t) => {
+test('a range of exactly 7.0 s is accepted and one of 7.1 s is rejected when saving', async (t) => {
   const exact = songEpisode()
-  exact.cards[1].songRange = { start: 12.3, end: 21.3 }
+  exact.cards[1].songRange = { start: 12.3, end: 19.3 }
   assert.doesNotThrow(() => validate(exact))
   const long = songEpisode()
-  long.cards[1].songRange = { start: 12.3, end: 21.4 }
-  assert.throws(() => validate(long), /9 s/)
+  long.cards[1].songRange = { start: 12.3, end: 19.4 }
+  assert.throws(() => validate(long), /7 s/)
   const root = await mkdtemp(join(tmpdir(), 'margen-song-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  await assert.rejects(new EpisodeStore(root).save(long), /9 s/)
+  await assert.rejects(new EpisodeStore(root).save(long), /7 s/)
+})
+
+test('an episode saved with the old 9 s or 11 s cap opens with those ranges shortened to start + 7 s', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'margen-song-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const episode = songEpisode()
+  const cover = episode.cards[0]
+  cover.songRange = { start: 0.4, end: 9.4 }
+  cover.audio = { id: crypto.randomUUID(), name: 'Tramo de la canción.wav', extension: 'wav' }
+  episode.cards[1].songRange = { start: 12.3, end: 23.3 }
+  episode.cards.splice(2, 0, {
+    id: crypto.randomUUID(), kind: 'quote', title: '', text: 'Corta', songRange: { start: 30, end: 36.5 },
+    audio: { id: crypto.randomUUID(), name: 'Tramo de la canción.wav', extension: 'wav' },
+  })
+  await mkdir(join(root, episode.id), { recursive: true })
+  await writeFile(join(root, episode.id, 'episode.json'), JSON.stringify(episode))
+  const store = new EpisodeStore(root)
+  const { episode: opened, shortened } = await store.open(episode.id)
+  assert.deepEqual(shortened, [cover.id, episode.cards[1].id])
+  assert.deepEqual(opened.cards[0].songRange, { start: 0.4, end: 7.4 })
+  assert.deepEqual(opened.cards[1].songRange, { start: 12.3, end: 19.3 })
+  // El tramo que ya cabía en 7 s no cambia.
+  assert.deepEqual(opened.cards[2].songRange, { start: 30, end: 36.5 })
+  assert.deepEqual((await store.load(episode.id)).cards[1].songRange, { start: 12.3, end: 19.3 })
+  assert.equal((await store.list()).find((item) => item.id === episode.id).title, 'Episodio sin título')
 })
