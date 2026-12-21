@@ -181,3 +181,16 @@ input[type=range] { width: 100%; accent-color: var(--ochre); margin: 4px 0; }
 .song-length-value { padding: 4px 0; color: var(--ivory); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .song-status { margin: 0; min-height: 1.4em; color: var(--muted); font-size: 12px; }
 .song-status.error { color: #edb6a6; }
+/* Encargo 9: cuadro «Pegar tiempos», encima del panel de la canción. */
+#song-times { width: min(620px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid #49483f; border-radius: 6px; background: var(--surface); color: var(--ivory); }
+#song-times::backdrop { background: rgb(12 12 11 / .55); }
+.song-times { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 50px); padding: 20px 22px; box-sizing: border-box; }
+.song-times h2 { margin: 0; font: 400 22px/1.2 Lora, Georgia, serif; }
+.song-times-help { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.song-times-example { margin: 0; padding: 6px 10px; border-left: 3px solid var(--ochre); background: #2a2820; color: var(--ivory); font: 12.5px/1.5 ui-monospace, Consolas, monospace; }
+#song-times-text { min-height: 180px; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+.song-times-result { min-height: 1.4em; overflow-y: auto; font-size: 12.5px; }
+.song-times-result ul { margin: 0; padding: 0; list-style: none; }
+.song-times-result li { padding: 2px 0; }
+.song-times-result li.error { color: #edb6a6; }
+.song-times-actions { justify-content: flex-end; }

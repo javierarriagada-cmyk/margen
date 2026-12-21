@@ -13,6 +13,7 @@ const api: MargenApi = {
   readAudio: (id, asset) => ipcRenderer.invoke('episodes:read-audio', id, asset),
   saveClip: (id, bytes) => ipcRenderer.invoke('episodes:save-clip', id, bytes),
   importSong: (id) => ipcRenderer.invoke('episodes:import-song', id),
+  saveSongWav: (id, name, bytes) => ipcRenderer.invoke('episodes:save-song-wav', id, name, bytes),
   saveSongPeaks: (id, song, bytes) => ipcRenderer.invoke('episodes:save-song-peaks', id, song, bytes),
   saveSongClip: (id, range, gain, bytes) => ipcRenderer.invoke('episodes:save-song-clip', id, range, gain, bytes),
   copySong: (from, to, song) => ipcRenderer.invoke('episodes:copy-song', from, to, song),

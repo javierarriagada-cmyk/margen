@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, basename, dirname, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { audioTypes, effectKinds, entranceEffects, farewellIcons, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
+import { audioTypes, effectKinds, entranceEffects, farewellIcons, frames, highlightModes, imageTypes, kinds, layoutWidth, maxClipBytes, maxSongBytes, quoteVariants, textOpacityRange, textSizeRange, validHighlight, videoTypes } from './model.js'
 import type { AudioAsset, Episode, EpisodeSong, EpisodeSummary, ImageAsset, MediaAsset, SongRange, VideoAsset } from './model.js'
 import { clipKey, decodePeaks, maxRangeSeconds, shortenLongRanges, validGain, validSongRange } from './song.js'
 
@@ -18,8 +18,8 @@ const assetFolders: Readonly<Record<string, (extension: string) => boolean>> = {
   images: (extension) => Object.hasOwn(imageTypes, extension),
   videos: (extension) => Object.hasOwn(videoTypes, extension),
 }
-// Una canción de episodio puede ser larga (un WAV de 12 minutos ya pasa de 128 MiB), pero no ilimitada.
-export const maxSongBytes = 1024 * 1024 * 1024
+// maxSongBytes vive en model.ts desde el encargo 9; se sigue exportando desde aquí para quien lo importaba.
+export { maxSongBytes }
 const maxSongSeconds = 4 * 60 * 60
 
 function requireId(id: string) {
@@ -194,6 +194,16 @@ async function scanEpisodeFolder(directory: string) {
   return { saved, found }
 }
 
+// Un WAV como los que escribe el editor: cabecera RIFF/WAVE de 44 bytes y tamaños que cuadran con el archivo.
+function checkedWav(bytes: ArrayBuffer, message: string) {
+  const wav = Buffer.from(bytes)
+  if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE' ||
+    wav.readUInt32LE(4) !== wav.length - 8 || wav.readUInt32LE(40) !== wav.length - 44) {
+    throw new Error(message)
+  }
+  return wav
+}
+
 export class EpisodeStore {
   // Archivos de canción, forma de onda y tramos creados en esta sesión y todavía sin guardar en el episodio: al
   // guardar se borran los que ya no use ninguna tarjeta, para que no se acumulen WAV huérfanos.
@@ -315,6 +325,30 @@ export class EpisodeStore {
     return asset
   }
 
+  // Encargo 9: el sonido de una grabación de OBS, ya convertido a WAV en el editor, queda como canción del
+  // episodio en song/, con extensión wav. Así el servidor, copySong, la limpieza al abrir y el modelo lo tratan
+  // como cualquier canción, sin un tipo nuevo. El video de origen nunca llega aquí: ni se copia ni se mueve.
+  // Tiene su propio tope (maxSongBytes) porque una canción entera pasa de lejos los 128 MB de un tramo. Se escribe
+  // de una vez con 'wx' y, si la escritura falla, el archivo se borra: no queda una canción a medio escribir.
+  async saveSongWav(id: string, name: string, bytes: ArrayBuffer): Promise<AudioAsset> {
+    if (typeof name !== 'string' || !name.trim() || name.length > 255) throw new Error('El nombre de la canción no es válido.')
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength <= 44 || bytes.byteLength > maxSongBytes) {
+      throw new Error('El sonido de la grabación es demasiado grande (más de 1 GiB) o está vacío.')
+    }
+    const wav = checkedWav(bytes, 'El sonido de la grabación no quedó como un WAV válido.')
+    const asset = { id: randomUUID(), name, extension: 'wav' }
+    const destination = this.songPath(id, asset)
+    await mkdir(dirname(destination), { recursive: true })
+    try {
+      await writeFile(destination, wav, { flag: 'wx', flush: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await rm(destination, { force: true }).catch(() => {})
+      throw error
+    }
+    this.remember(id, destination)
+    return asset
+  }
+
   // Guarda la forma de la onda ya calculada junto a la canción, con el mismo identificador.
   async saveSongPeaks(id: string, song: AudioAsset, bytes: ArrayBuffer): Promise<string> {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 64 * 1024 * 1024) throw new Error('La forma de la onda es demasiado grande.')
@@ -375,11 +409,7 @@ export class EpisodeStore {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength <= 44 || bytes.byteLength > maxClipBytes) {
       throw new Error('El tamaño del extracto está fuera de rango.')
     }
-    const clip = Buffer.from(bytes)
-    if (clip.toString('ascii', 0, 4) !== 'RIFF' || clip.toString('ascii', 8, 12) !== 'WAVE' ||
-      clip.readUInt32LE(4) !== clip.length - 8 || clip.readUInt32LE(40) !== clip.length - 44) {
-      throw new Error('El formato del extracto no es válido.')
-    }
+    const clip = checkedWav(bytes, 'El formato del extracto no es válido.')
     const asset = { id: randomUUID(), name, extension: 'wav' }
     const destination = this.audioPath(id, asset)
     await mkdir(join(this.folder(id), 'audio'), { recursive: true })
