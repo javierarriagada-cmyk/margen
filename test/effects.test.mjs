@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { EpisodeStore, newEpisode } from '../dist/store.js'
-import { entranceEffect, standardWidth } from '../dist/model.js'
+import { entranceEffect, farewellIcon, standardWidth } from '../dist/model.js'
 import { newMiddleCard, scriptEpisodeCards } from '../dist/script-episode.js'
 import { buildScript } from '../dist/script-import.js'
 import { scriptFragments } from '../dist/script-html.js'
@@ -106,3 +106,19 @@ test('the Apertura cover and the farewell keep the study widths with the default
   assert.equal(standardWidth({ id: 'a', kind: 'farewell', title: '', text: '' }, appearance), 40)
   assert.equal(standardWidth({ id: 'a', kind: 'image', title: '', text: '' }, appearance), 36)
 })
+
+test('the farewell thanks for watching and sharing and ends with an icon chosen in the editor', () => withStore(async (store) => {
+  const episode = newEpisode()
+  const [cover, farewell] = episode.cards
+  assert.equal(farewell.title, 'Gracias por acompañarme, y por compartir este video')
+  // Un episodio nuevo termina con la flecha de compartir, como dice su frase.
+  assert.equal(farewell.farewellIcon, 'share')
+  // Una despedida guardada antes de que existiera el ícono sigue sin ninguno.
+  assert.equal(farewellIcon({ ...farewell, farewellIcon: undefined }), 'none')
+  for (const icon of ['share', 'bell', 'hands', 'thumbs', 'none']) {
+    await store.save({ ...episode, cards: [cover, { ...farewell, farewellIcon: icon }] })
+    assert.equal(farewellIcon((await store.load(episode.id)).cards[1]), icon)
+  }
+  await assert.rejects(store.save({ ...episode, cards: [cover, { ...farewell, farewellIcon: 'youtube' }] }), /ícono de la despedida/)
+  await assert.rejects(store.save({ ...episode, cards: [{ ...cover, farewellIcon: 'bell' }, farewell] }), /ícono de la despedida/)
+}))

@@ -9,10 +9,11 @@ export const fadeOut = 0.8
 export const shortRange = 3
 // Al marcar el inicio, la mano llega tarde: el inicio queda 0,3 s antes de la pulsación.
 export const handDelay = 0.3
-// Encargo 7, por derechos de autor: ningún tramo de la canción dura más de 9 s (antes 11; bajado el 18-12-2026 porque un video con tramos de hasta 11 s quedó restringido en Rusia). Si el párrafo es más largo, el
-// inicio se queda donde está y el final pasa a ser inicio + 9 s. Lo usan M, el corte automático mientras suena,
+// Encargo 7, por derechos de autor: ningún tramo de la canción dura más de 7 s (11 hasta el 18-12-2026, cuando un video
+// con tramos de hasta 11 s quedó restringido en Rusia; 9 hasta el 21-12-2026). Si el párrafo es más largo, el
+// inicio se queda donde está y el final pasa a ser inicio + 7 s. Lo usan M, el corte automático mientras suena,
 // los bordes, los segundos escritos y la validación al guardar.
-export const maxRangeSeconds = 9
+export const maxRangeSeconds = 7
 // Valores de la forma de la onda por segundo de canción (3000 por minuto).
 export const peaksPerSecond = 50
 
@@ -43,10 +44,27 @@ export function rangeLimit(start: number) {
   return roundTenth(start + maxRangeSeconds)
 }
 
-// Tramo con el tope de 9 s: si pasa, el final queda en inicio + 9 s (también cuando se movió el inicio hacia atrás).
+// Tramo con el tope de 7 s: si pasa, el final queda en inicio + 7 s (también cuando se movió el inicio hacia atrás).
 export function limitRange(range: SongRange): { range: SongRange; shortened: boolean } {
   const end = Math.min(range.end, rangeLimit(range.start))
   return end < range.end ? { range: { start: range.start, end }, shortened: true } : { range, shortened: false }
+}
+
+// Un episodio guardado con un tope más alto (11 s hasta el 18-12-2026, 9 s hasta el 21-12-2026) se abre con sus tramos
+// largos acortados a inicio + 7 s, en vez de quedar ilegible. Devuelve las tarjetas acortadas: su WAV todavía es el
+// largo y el editor lo vuelve a generar antes de guardar o grabar.
+export function shortenLongRanges(cards: unknown): Card[] {
+  if (!Array.isArray(cards)) return []
+  const shortened: Card[] = []
+  for (const card of cards as Card[]) {
+    const range = card?.songRange
+    if (!range || typeof range !== 'object' || !Number.isFinite(range.start) || !Number.isFinite(range.end)) continue
+    const limited = limitRange(range)
+    if (!limited.shortened) continue
+    card.songRange = limited.range
+    shortened.push(card)
+  }
+  return shortened
 }
 
 export function validSongRange(range: SongRange | undefined, duration: number) {
@@ -70,7 +88,7 @@ export function nextUnmarked(cards: Card[], afterId?: string) {
   return undefined
 }
 
-// shortened dice si el último final marcado se cortó a inicio + 9 s.
+// shortened dice si el último final marcado se cortó a inicio + 7 s.
 export type MarkState = { target?: string; pending?: number; shortened?: boolean }
 export type MarkResult = 'start' | 'end' | 'ignored'
 
@@ -92,7 +110,7 @@ export function pressMark(state: MarkState, cards: Card[], pressed: number, dura
   return 'end'
 }
 
-// Mientras suena después de la primera M: al llegar a inicio + 9 s sin segunda M, el final se marca solo ahí y se
+// Mientras suena después de la primera M: al llegar a inicio + 7 s sin segunda M, el final se marca solo ahí y se
 // pasa a la tarjeta siguiente, igual que con la segunda M. Devuelve si cerró el tramo.
 export function markAtLimit(state: MarkState, cards: Card[], position: number, duration: number) {
   if (state.pending === undefined) return false
