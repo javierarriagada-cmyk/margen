@@ -1,6 +1,6 @@
 // Lógica de los tramos de la canción del episodio (encargo 5). No toca el DOM ni el disco: la usan el editor, el
 // panel de la canción, el almacén y las pruebas.
-import type { Card, SongRange } from './model.js'
+import type { AudioAsset, Card, Episode, EpisodeSong, SongRange } from './model.js'
 
 // Fundidos de todo tramo de canción: entrada corta para que no suene un clic y salida larga para que la frase se
 // apague. En un tramo de menos de 3 s la salida es la cuarta parte del tramo.
@@ -172,10 +172,12 @@ export function decodePeaks(bytes: ArrayBuffer) {
 
 // ——— Encargo 6 ———
 
-// Volumen de la canción: uno solo para todo el episodio, en decibeles enteros de −12 a +12. Se aplica a todo lo que
+// Volumen de la canción: uno solo para todo el episodio, en decibeles enteros de −12 a +24. Se aplica a todo lo que
 // suena desde la canción y a cada WAV de tramo; el audio grabado o importado aparte no lo lleva.
+// Encargo 9: el máximo sube de +12 a +24 porque el sonido de una grabación de OBS llega mucho más bajo que una
+// canción de estudio (la de prueba tiene su pico en −16,7 dB y necesita +16 para llegar a −1).
 export const gainMin = -12
-export const gainMax = 12
+export const gainMax = 24
 // «Nivelar» deja el pico más alto de la canción cerca de −1 dB.
 export const levelTarget = -1
 
@@ -203,7 +205,7 @@ export function peakLevel(peaks: Uint8Array) {
   return max / 255
 }
 
-// Ganancia que deja el pico cerca de −1 dB, redondeada al dB y dentro de ±12. Una canción en silencio queda en 0.
+// Ganancia que deja el pico cerca de −1 dB, redondeada al dB y dentro de −12 a +24. Una canción en silencio queda en 0.
 export function levelGain(peak: number) {
   if (!(peak > 0)) return 0
   return clampGain(levelTarget - 20 * Math.log10(peak))
@@ -212,6 +214,30 @@ export function levelGain(peak: number) {
 // Con esta ganancia el pico pasa de 0 dB: al generar, esas muestras se recortan a ±1.
 export function saturates(peak: number, gain = 0) {
   return peak * gainFactor(gain) > 1 + 1e-9
+}
+
+// ——— Encargo 9: elegir la canción ———
+
+// La canción recién elegida parte nivelada, igual que con el botón «Nivelar», venga de un audio o de un video:
+// así una grabación de OBS no queda casi muda. Sin ganancia (0 dB) no se guarda el dato, como hace el panel.
+// Los episodios guardados no pasan por aquí: conservan el volumen que tienen.
+export function leveledSong(asset: AudioAsset, peaks: string | undefined, duration: number, values: Uint8Array): EpisodeSong {
+  const gain = levelGain(peakLevel(values))
+  return { asset, ...(peaks ? { peaks } : {}), duration, ...(gain ? { gain } : {}) }
+}
+
+// Cambia la canción del episodio. load prepara la nueva entera (copiarla o sacarla del video, su forma de onda y
+// su volumen); solo si todo eso sale bien se reemplaza la anterior y se quitan sus tramos. Si load falla, el
+// episodio queda con su canción y sus tramos tal como estaban. Devuelve las tarjetas que perdieron su tramo.
+export async function replaceSong(episode: Episode, load: () => Promise<EpisodeSong>): Promise<Card[]> {
+  const next = await load()
+  const cleared = episode.cards.filter((card) => card.songRange)
+  for (const card of cleared) {
+    delete card.songRange
+    delete card.audio
+  }
+  episode.song = next
+  return cleared
 }
 
 // Clave del WAV de un tramo: cambia con el tramo y con el volumen de la canción.

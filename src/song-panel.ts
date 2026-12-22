@@ -5,7 +5,9 @@
 import { parseSeconds } from './audio-editor.js'
 import { clampGain, clampView as clampSongView, computePeaks, decodePeaks, encodePeaks, gainFactor, gainLabel, gainMax, gainMin, isDrag, levelGain, limitRange, markAtLimit, maxRangeSeconds, nextUnmarked, panView, peakLevel, peaksPerSecond, pressMark, roundTenth, saturates, songEnd, songTargets } from './song.js'
 import type { MarkState, SongView } from './song.js'
-import { encodeClip } from './wav.js'
+import { encodeClip, encodeSong } from './wav.js'
+import { applyPastedTimes, parsePastedTimes, pastedSummary } from './song-times.js'
+import type { PastedTimes } from './song-times.js'
 import type { AudioAsset, Card, Episode, EpisodeSong, SongRange } from './model.js'
 
 type Peaks = { perSecond: number; duration: number; peaks: Uint8Array }
@@ -43,8 +45,33 @@ export async function prepareSong(episodeId: string, asset: AudioAsset) {
   const done = performance.now()
   return {
     duration: buffer.duration, peaks: encodePeaks(peaks, peaksPerSecond, buffer.duration),
-    timing: { decode: decodedAt - began, peaks: done - decodedAt },
+    values: peaks, timing: { decode: decodedAt - began, peaks: done - decodedAt },
   }
+}
+
+// Una vuelta del bucle de eventos, para que el aviso se pinte y la ventana responda mientras se escribe el WAV.
+// Con setTimeout y no con requestAnimationFrame, que se detiene si la ventana queda minimizada.
+const breathe = (wait = 0) => new Promise<void>((resolve) => setTimeout(resolve, wait))
+const unreadableVideo = 'No se pudo leer el sonido de este video. Prueba con otra grabación o con un archivo de audio.'
+
+// Encargo 9: saca el sonido de la grabación elegida (source es el código de un solo uso que dio el proceso
+// principal) y lo guarda como la canción del episodio con save. decodeAudioData lee directamente el mp4 y el mkv de
+// OBS, sin ffmpeg. Se guarda solo el sonido, como WAV de 16 bits con los canales y la frecuencia de lo
+// decodificado. Lo decodificado queda en la memoria de la sesión para no decodificar de nuevo el WAV recién escrito:
+// es el mismo sonido, salvo el redondeo a 16 bits, que los tramos tienen de todos modos.
+export async function extractSong(source: string, save: (bytes: ArrayBuffer) => Promise<AudioAsset>) {
+  await breathe(50)
+  let buffer: AudioBuffer
+  try {
+    const response = await fetch(`/song-source/${source}`)
+    if (!response.ok) throw new Error(unreadableVideo)
+    buffer = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await response.arrayBuffer())
+  } catch {
+    throw new Error(unreadableVideo)
+  }
+  const asset = await save(await encodeSong(buffer, () => breathe()))
+  decoded.set(asset.id, Promise.resolve(buffer))
+  return asset
 }
 
 // El WAV de un tramo, con sus fundidos: lo que suena en la grabación.
@@ -82,6 +109,10 @@ export function setupSongPanel(host: SongPanelHost) {
   const now = get('song-now')
   const time = get('song-time')
   const playButton = get<HTMLButtonElement>('song-play')
+  const timesDialog = get<HTMLDialogElement>('song-times')
+  const timesText = get<HTMLTextAreaElement>('song-times-text')
+  const timesResult = get('song-times-result')
+  const timesApply = get<HTMLButtonElement>('song-times-apply')
 
   let episode: Episode
   let song: EpisodeSong
@@ -112,6 +143,8 @@ export function setupSongPanel(host: SongPanelHost) {
   let open = false
   let overviewCache: HTMLCanvasElement | null = null
   let zoomCache: { canvas: HTMLCanvasElement; key: string } | null = null
+  // Canción con que se escribió el texto de «Pegar tiempos»: con otra canción u otro episodio, el cuadro parte vacío.
+  let lastTimesSong: EpisodeSong | null = null
 
   const duration = () => peaks?.duration ?? song.duration
   const targets = () => songTargets(episode.cards)
@@ -199,6 +232,7 @@ export function setupSongPanel(host: SongPanelHost) {
     get<HTMLButtonElement>('song-gain-down').disabled = gain() <= gainMin
     get<HTMLButtonElement>('song-gain-up').disabled = gain() >= gainMax
     get<HTMLButtonElement>('song-level').disabled = !peaks
+    get<HTMLButtonElement>('song-paste').disabled = adjusting
     get<HTMLButtonElement>('song-listen-all').disabled = !buffer || !targets().some((item) => item.songRange)
     get<HTMLButtonElement>('song-listen-all').textContent = listen?.all ? 'Detener' : 'Escuchar todos seguidos'
     get<HTMLButtonElement>('song-listen').textContent = listen && !listen.all ? 'Detener' : 'Escuchar tramo'
@@ -826,10 +860,80 @@ export function setupSongPanel(host: SongPanelHost) {
     }
   }
 
+  // ——— Pegar tiempos (encargo 9) ———
+  // Un cuadro aparte, encima del panel, con el texto pegado. El análisis (song-times.ts) corre con cada cambio y el
+  // cuadro muestra antes de aplicar cuántos tramos reconoció, cuáles reemplazan uno existente y cuáles se acortan
+  // a 7 s, o cada error con su línea. Con algún error, «Aplicar» queda apagado y el texto se conserva para corregirlo.
+  function analyzeTimes(): PastedTimes {
+    return parsePastedTimes(timesText.value, episode.cards, duration())
+  }
+
+  function showTimes() {
+    const parsed = analyzeTimes()
+    const rows: HTMLElement[] = []
+    const line = (text: string, error = false) => {
+      const item = document.createElement('li')
+      item.textContent = text
+      item.classList.toggle('error', error)
+      rows.push(item)
+    }
+    if (parsed.errors.length) {
+      line(parsed.errors.length === 1 ? 'Hay un error; corrígelo para aplicar:' : `Hay ${parsed.errors.length} errores; corrígelos para aplicar:`, true)
+      for (const error of parsed.errors) line(`Línea ${error.line}: ${error.message}`, true)
+    } else if (parsed.ranges.length) for (const text of pastedSummary(parsed)) line(text)
+    else line('Pega una línea por tarjeta: P o el número de la cita, el inicio y el final.')
+    const list = document.createElement('ul')
+    list.append(...rows)
+    timesResult.replaceChildren(list)
+    timesApply.disabled = adjusting || parsed.errors.length > 0 || parsed.ranges.length === 0
+  }
+
+  function openTimes() {
+    if (adjusting || timesDialog.open) return
+    // Pegar tiempos no marca con M: se olvida un inicio a medio marcar y se para lo que suena.
+    stopListening(false)
+    stopSong()
+    mark.pending = undefined
+    updateMarking()
+    timesDialog.showModal()
+    showTimes()
+    timesText.focus()
+  }
+
+  // Pone todos los tramos de una vez; las tarjetas que no están en la lista conservan el suyo. Los WAV se generan
+  // por el camino de siempre (al cerrar el panel, al guardar o al grabar), nunca se guarda uno que no corresponda.
+  function applyTimes() {
+    const parsed = analyzeTimes()
+    if (adjusting || parsed.errors.length || !parsed.ranges.length) { showTimes(); return }
+    const changed = applyPastedTimes(episode.cards, parsed)
+    for (const card of changed) drafts.delete(card.id)
+    if (changed.length) host.changed()
+    timesText.value = ''
+    timesDialog.close()
+    const shortened = parsed.ranges.filter((item) => item.shortened).length
+    say(!changed.length ? 'Los tramos pegados ya estaban así; no cambió nada.'
+      : `${changed.length === 1 ? 'Se puso 1 tramo' : `Se pusieron ${changed.length} tramos`} desde los tiempos pegados${shortened ? `, ${shortened === 1 ? 'uno acortado' : `${shortened} acortados`} a ${maxRangeSeconds} s` : ''}.`)
+    mark.target = nextUnmarked(episode.cards)
+    selected = changed[0]?.id ?? selected
+    const first = cardById(selected)?.songRange
+    if (first) show(first)
+    renderList()
+    updateMarking()
+    updateTransport()
+    redraw()
+  }
+
+  timesText.addEventListener('input', showTimes)
+  // Cancelar o Esc cierran solo este cuadro, sin cambiar nada: el panel sigue abierto y el texto queda escrito.
+  timesDialog.addEventListener('close', () => { if (open) zoom.focus() })
+  get('song-times-cancel').addEventListener('click', () => timesDialog.close())
+  timesApply.addEventListener('click', applyTimes)
+
   // ——— Teclado: con el foco en el panel, fuera de los campos de texto ———
   // El panel es modal: mientras está abierto, todo el teclado es suyo aunque el foco quede en el fondo del diálogo.
+  // Con el cuadro «Pegar tiempos» abierto, M, Espacio y las flechas escriben en el texto y no tocan la canción.
   document.addEventListener('keydown', (event) => {
-    const typing = event.target instanceof HTMLInputElement
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || timesDialog.open
     if (!open || typing || event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key === 'm' || event.key === 'M') { event.preventDefault(); if (!event.repeat) pressM() }
     else if (event.key === ' ') { event.preventDefault(); if (!event.repeat) togglePlay() }
@@ -839,7 +943,7 @@ export function setupSongPanel(host: SongPanelHost) {
   })
   // Espacio no debe además pulsar el botón que tenga el foco.
   document.addEventListener('keyup', (event) => {
-    if (open && event.key === ' ' && !(event.target instanceof HTMLInputElement)) event.preventDefault()
+    if (open && !timesDialog.open && event.key === ' ' && !(event.target instanceof HTMLInputElement)) event.preventDefault()
   })
   dialog.addEventListener('cancel', (event) => {
     if (listen?.all) {
@@ -870,6 +974,7 @@ export function setupSongPanel(host: SongPanelHost) {
     if (next === gain()) say(`La canción ya está nivelada en ${gainLabel(next)}.`)
     else setGain(next)
   })
+  click('song-paste', openTimes)
   click('song-zoom-in', () => zoomBy(0.5))
   click('song-zoom-out', () => zoomBy(2))
   click('song-edge-start', () => { edge = 'start'; updateTransport(); redraw() })
@@ -909,6 +1014,8 @@ export function setupSongPanel(host: SongPanelHost) {
     overviewCache = null
     zoomCache = null
     drafts.clear()
+    if (song !== lastTimesSong) timesText.value = ''
+    lastTimesSong = song
     edge = 'start'
     follow = true
     pan = null

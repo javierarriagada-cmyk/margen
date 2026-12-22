@@ -56,7 +56,8 @@ export type QuoteHighlight = { start: number; end: number }
 export type SongRange = { start: number; end: number }
 // La canción del episodio, copiada una vez a su carpeta. peaks es el archivo con la forma de la onda ya calculada y
 // duration su largo en segundos, para validar los tramos sin volver a decodificarla.
-// gain: volumen de la canción en dB enteros de −12 a +12, uno solo para todo el episodio (encargo 6). Sin valor, 0.
+// gain: volumen de la canción en dB enteros de −12 a +24 (+12 hasta el encargo 9), uno solo para todo el episodio
+// (encargo 6). Sin valor, 0.
 export type EpisodeSong = { asset: AudioAsset; peaks?: string; duration: number; gain?: number }
 export type Card = {
   id: string; kind: Kind; title: string; text: string; audio?: AudioAsset; image?: ImageAsset; video?: VideoAsset;
@@ -137,6 +138,11 @@ export type AudioCue = Extract<OverlayMessage, { type: 'cue' }>
 export type RemoteAddress = { name: string; address: string }
 export type RemotePairing = { address: string; code: string }
 
+// Lo que devuelve «Elegir canción» (encargo 9): un audio ya copiado a la carpeta del episodio, como siempre, o una
+// grabación de video de la que el editor tiene que sacar el sonido. source es un código de un solo uso para leer
+// ese archivo y nada más; name es el nombre visible que tendrá la canción (el del archivo, con extensión .wav).
+export type SongChoice = { kind: 'audio'; asset: AudioAsset } | { kind: 'video'; source: string; name: string }
+
 export interface MargenApi {
   create(): Promise<Episode>
   list(): Promise<EpisodeSummary[]>
@@ -148,7 +154,8 @@ export interface MargenApi {
   importVideo(id: string): Promise<VideoAsset | null>
   readAudio(id: string, asset: AudioAsset): Promise<Uint8Array>
   saveClip(id: string, bytes: ArrayBuffer): Promise<AudioAsset>
-  importSong(id: string): Promise<AudioAsset | null>
+  importSong(id: string): Promise<SongChoice | null>
+  saveSongWav(id: string, name: string, bytes: ArrayBuffer): Promise<AudioAsset>
   saveSongPeaks(id: string, song: AudioAsset, bytes: ArrayBuffer): Promise<string>
   saveSongClip(id: string, range: SongRange, gain: number, bytes: ArrayBuffer): Promise<AudioAsset>
   copySong(from: string, to: string, song: EpisodeSong): Promise<void>
@@ -180,4 +187,8 @@ export const imageTypes: Readonly<Record<string, string>> = Object.freeze({
 })
 export const videoTypes: Readonly<Record<string, string>> = Object.freeze({ mp4: 'video/mp4', webm: 'video/webm' })
 
+// Tope de un WAV de tramo o de extracto. La canción entera tiene el suyo, maxSongBytes.
 export const maxClipBytes = 128 * 1024 * 1024
+// Una canción de episodio puede ser larga (un WAV de 12 minutos ya pasa de 128 MiB), pero no ilimitada. Vive aquí
+// y no en el almacén porque el editor también lo usa al escribir el WAV del sonido de un video (encargo 9).
+export const maxSongBytes = 1024 * 1024 * 1024

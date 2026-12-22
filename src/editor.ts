@@ -2,15 +2,15 @@ import { clearCard, positionCard, setCardVisibility, setFrame, setFrameQuote, se
 import type { CardView } from './card.js'
 import { audioTypes, cardOpacity as backgroundOpacity, companionCard, effectKinds, entranceEffect, farewellIcon, farewellLayout, kinds, quoteVariant, quoteVariants, standardWidth, textSizeRange, withFarewellLayout } from './model.js'
 import { setupAudioEditor } from './audio-editor.js'
-import { clock, prepareSong, setupSongPanel, songClip } from './song-panel.js'
-import { clipKey, maxRangeSeconds, songTargets } from './song.js'
+import { clock, extractSong, prepareSong, setupSongPanel, songClip } from './song-panel.js'
+import { clipKey, gainLabel, leveledSong, maxRangeSeconds, replaceSong, songTargets } from './song.js'
 import { enablePreviewLayout } from './preview-layout.js'
 import { markEndScreen } from './end-screen-guides.js'
 import { buildScript } from './script-import.js'
 import type { GuionImportado, Propuesta } from './script-import.js'
 import { newMiddleCard, scriptEpisodeCards } from './script-episode.js'
 import { scriptFragments } from './script-html.js'
-import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, FarewellIcon, FarewellLayout, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo, SongRange } from './model.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Card, EntranceEffect, Episode, EpisodeSong, FarewellIcon, FarewellLayout, Kind, MargenApi, MiddleKind, RemotePairing, SessionInfo, SongChoice, SongRange } from './model.js'
 
 declare global { interface Window { margen: MargenApi } }
 
@@ -611,24 +611,33 @@ function openSongPanel(cardId?: string) {
 async function chooseSong() {
   const marked = episode.cards.filter((card) => card.songRange)
   if (episode.song && marked.length && !window.confirm(`Cambiar la canción quita los tramos de ${marked.length === 1 ? 'una tarjeta' : `${marked.length} tarjetas`}. ¿Seguir?`)) return
-  const asset = await api.importSong(episode.id)
-  if (!asset) return
+  const choice = await api.importSong(episode.id)
+  if (!choice) return
+  // replaceSong cambia el episodio solo si la canción nueva quedó lista; si algo falla, se conservan la canción y
+  // los tramos anteriores.
+  const cleared = await replaceSong(episode, () => loadChosenSong(choice))
+  for (const card of cleared) clipKeys.delete(card.id)
+  removedRanges.clear()
+  changed()
+  renderEditor(false)
+  notice(`Canción lista, nivelada en ${gainLabel(episode.song?.gain ?? 0)}. Pulsa Marcar tramos para cortarla por tarjeta y guarda el episodio para conservarla.`)
+}
+
+// Prepara la canción elegida sin tocar el episodio: si es un video, saca su sonido (encargo 9); después calcula la
+// forma de la onda y el volumen nivelado con que parte.
+async function loadChosenSong(choice: SongChoice): Promise<EpisodeSong> {
+  let asset: AudioAsset
+  if (choice.kind === 'video') {
+    notice('Sacando el sonido del video…')
+    asset = await extractSong(choice.source, (bytes) => api.saveSongWav(episode.id, choice.name, bytes))
+  } else asset = choice.asset
   notice('Leyendo la canción y calculando la forma de la onda…')
   let prepared: Awaited<ReturnType<typeof prepareSong>>
   try { prepared = await prepareSong(episode.id, asset) } catch {
     throw new Error('No se pudo leer la canción. Prueba con un archivo MP3, WAV, OGG, FLAC o M4A.')
   }
   const peaks = await api.saveSongPeaks(episode.id, asset, prepared.peaks)
-  episode.song = { asset, peaks, duration: prepared.duration }
-  for (const card of marked) {
-    delete card.songRange
-    delete card.audio
-    clipKeys.delete(card.id)
-  }
-  removedRanges.clear()
-  changed()
-  renderEditor(false)
-  notice('Canción lista. Pulsa Marcar tramos para cortarla por tarjeta y guarda el episodio para conservarla.')
+  return leveledSong(asset, peaks, prepared.duration, prepared.values)
 }
 
 function renderSession(info: SessionInfo) {
