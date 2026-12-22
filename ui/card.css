@@ -338,6 +338,21 @@
 .cover-apertura .card-audio progress::-webkit-progress-bar, .telon .card-audio progress::-webkit-progress-bar { background: rgb(var(--q-ocre-claro) / .3); }
 .cover-apertura .card-audio progress::-webkit-progress-value, .telon .card-audio progress::-webkit-progress-value { background: rgb(var(--q-ocre-claro)); }
 
+/* Despedida · Pantalla final de YouTube (encargo 10). Las cifras son las de endScreenSlots y endScreenPhrase en
+   src/model.ts. La frase va a la derecha del círculo de suscribirse, desde el 17 % y con 30 % de ancho, y su centro
+   queda a la altura del centro del círculo (66,9 %). Solo la frase se centra: la firma cuelga debajo, fuera del alto
+   de la tarjeta, para que una firma larga no suba la frase. */
+.card.telon.pantalla-final:not(.card--positioned) {
+  position: absolute; inset-inline-start: 17%; inset-block-start: 66.9%; translate: 0 -50%; margin: 0;
+}
+.card.telon.pantalla-final .telon-firma { position: absolute; inset-block-start: 100%; inset-inline-start: 0; width: 100%; }
+/* El velo nace en el borde izquierdo, a la altura de los dos espacios, y se apaga antes del presentador. Con la
+   opacidad de fondo del episodio (78 %) da sombra al 80 % y al 55 % como en el encargo; se mueve con la de la tarjeta. */
+.velo-pantalla-final {
+  background: radial-gradient(ellipse 75% 135% at 0% 60%, rgb(var(--q-sombra) / min(1, calc(var(--velo-alpha, .78) / .78 * .8))),
+    rgb(var(--q-sombra) / min(1, calc(var(--velo-alpha, .78) / .78 * .55))) 45%, transparent 78%);
+}
+
 /* Imagen y video · Revelado de copia: la foto en un paspartú marfil, con su pie. */
 .card.revelado {
   padding: calc(.8 * var(--unit)) calc(.8 * var(--unit)) calc(1.1 * var(--unit));

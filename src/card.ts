@@ -1,4 +1,4 @@
-import { cardOpacity, entranceEffect, farewellIcon, kinds, quoteVariant, quoteWidth, standardWidth, validHighlight } from './model.js'
+import { cardOpacity, entranceEffect, farewellIcon, farewellLayout, kinds, quoteVariant, quoteWidth, standardWidth, validHighlight } from './model.js'
 import type { Appearance, Card, CardLayout, FarewellIcon, QuoteHighlight } from './model.js'
 
 export type CardView = {
@@ -497,21 +497,25 @@ export function showCard(container: HTMLElement, card: Card, appearance: Appeara
   const apertura = card.kind === 'cover' && effect === 'apertura'
   const revelado = visual && effect === 'revelado'
   const telon = card.kind === 'farewell'
+  // La despedida con «Pantalla final de YouTube» (encargo 10) usa la misma letra, ícono y entrada del cierre de telón,
+  // pero otra posición, otro velo y sin la regla ocre, que competiría con el círculo de suscribirse.
+  const endScreen = telon && farewellLayout(card) === 'pantalla-final'
   // Las citas tienen sus colores por variante; la paleta del episodio sigue en el resto de las tarjetas.
   if (card.kind !== 'quote') node.dataset.palette = appearance.palette ?? 'graphite'
   node.classList.toggle('cover-editorial', card.kind === 'cover' && effect === 'editorial')
   node.classList.toggle('cover-apertura', apertura)
   node.classList.toggle('revelado', revelado)
   node.classList.toggle('telon', telon)
+  node.classList.toggle('pantalla-final', endScreen)
   const alpha = cardOpacity(card, appearance) / 100
   if (apertura || telon) {
     // El velo cubre la salida entera desde una esquina; va detrás de la tarjeta, dentro de la misma capa.
-    const velo = part('div', `stage-velo ${apertura ? 'velo-apertura' : 'velo-telon'}`, layer)
+    const velo = part('div', `stage-velo ${apertura ? 'velo-apertura' : endScreen ? 'velo-pantalla-final' : 'velo-telon'}`, layer)
     velo.setAttribute('aria-hidden', 'true')
     velo.style.setProperty('--velo-alpha', String(alpha))
   }
   if (node.classList.contains('cover-editorial')) part('span', 'cover-rule', node).setAttribute('aria-hidden', 'true')
-  if (apertura || telon) part('span', apertura ? 'cover-rule apertura-regla' : 'telon-regla', node).setAttribute('aria-hidden', 'true')
+  if (apertura || (telon && !endScreen)) part('span', apertura ? 'cover-rule apertura-regla' : 'telon-regla', node).setAttribute('aria-hidden', 'true')
   node.classList.toggle('card--highlighted', !!options.highlighted)
   node.style.setProperty('--card-width', `${apertura || telon ? standardWidth(card, appearance) : appearance.size}cqw`)
   node.style.setProperty('--card-alpha', String(alpha))
