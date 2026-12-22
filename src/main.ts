@@ -1,9 +1,12 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, net, protocol, shell } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { open, stat } from 'node:fs/promises'
 import { audioTypes, imageTypes, videoTypes } from './model.js'
-import type { Action, AudioAsset, AudioCue, AudioState, Episode, EpisodeSong, SongRange } from './model.js'
+import type { Action, AudioAsset, AudioCue, AudioState, Episode, EpisodeSong, SongChoice, SongRange } from './model.js'
+import { maxSongVideoBytes, probeBytes, songSourceKind, songVideoExtensions, wavName } from './song-source.js'
 import { cleanupMessage, EpisodeStore, newEpisode } from './store.js'
 import { closeChoice, closeDialog, confirmClose } from './close.js'
 import { Recording } from './session.js'
@@ -12,7 +15,7 @@ import { localAddresses, RemoteControl } from './remote.js'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
 const editorUrl = 'margen://editor/ui/editor.html'
-const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model|script-html|script-import|script-episode|variants|song|song-panel)\.js)$/
+const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model|script-html|script-import|script-episode|variants|song|song-panel|song-times|end-screen-guides)\.js)$/
 const shortcuts: [string, string, Action][] = [
   ['Left', '←', 'previous'],
   ['Right', '→', 'next'],
@@ -49,9 +52,20 @@ async function start() {
   } catch {
     cleanup = { message: 'No se pudo revisar la carpeta de episodios en busca de archivos sin guardar.', error: true }
   }
+  // Encargo 9: la grabación de video elegida en «Elegir canción», de la que el editor saca el sonido. El editor no
+  // recibe la ruta ni acceso al disco: solo un código para leer ese único archivo, una sola vez, por
+  // margen://editor/song-source/<código>. Elegir otra canción reemplaza el código anterior.
+  let songSource: { token: string; path: string } | null = null
   protocol.handle('margen', (request) => {
     const url = new URL(request.url)
     if (url.host !== 'editor' || request.method !== 'GET') return new Response(null, { status: 404 })
+    const chosen = /^\/song-source\/([a-f0-9-]{36})$/.exec(url.pathname)
+    if (chosen) {
+      const source = songSource
+      if (!source || source.token !== chosen[1]) return new Response(null, { status: 404 })
+      songSource = null
+      return net.fetch(pathToFileURL(source.path).href).catch(() => new Response(null, { status: 404 }))
+    }
     const media = /^\/(images|videos)\/([a-f0-9-]{36})\/([a-f0-9-]{36})\.([a-z0-9]+)$/.exec(url.pathname)
     if (media) {
       try {
@@ -218,13 +232,43 @@ async function start() {
   })
   handle('episodes:read-audio', (id: string, asset: AudioAsset) => store.readAudio(id, asset))
   handle('episodes:save-clip', (id: string, bytes: ArrayBuffer) => store.saveClip(id, bytes))
-  handle('episodes:import-song', async (id: string) => {
+  // Encargo 9: además de los audios de siempre acepta grabaciones de OBS (mp4, mkv, mov y webm con video). Un audio
+  // se copia como hasta ahora; de un video solo se entrega al editor el código para leerlo y el nombre que tendrá,
+  // y el editor saca el sonido y lo guarda con episodes:save-song-wav. El archivo de origen no se toca.
+  handle('episodes:import-song', async (id: string): Promise<SongChoice | null> => {
+    songSource = null
+    const audio = Object.keys(audioTypes)
     const selected = await dialog.showOpenDialog(editor, {
       title: 'Elegir la canción del episodio', properties: ['openFile'],
-      filters: [{ name: 'Archivos de audio', extensions: Object.keys(audioTypes) }],
+      filters: [
+        { name: 'Audio o grabación de OBS', extensions: [...new Set([...audio, ...songVideoExtensions])] },
+        { name: 'Archivos de audio', extensions: audio },
+        { name: 'Grabaciones de video', extensions: [...songVideoExtensions] },
+      ],
     })
-    return selected.canceled ? null : store.importSong(id, selected.filePaths[0])
+    if (selected.canceled) return null
+    const path = selected.filePaths[0]!
+    const extension = extname(path).slice(1).toLowerCase()
+    // Un webm puede ser solo sonido: se miran sus pistas en los primeros bytes. Los demás se deciden por extensión.
+    let head: Uint8Array | undefined
+    if (extension === 'webm') {
+      const file = await open(path, 'r')
+      try {
+        const buffer = Buffer.alloc(probeBytes)
+        const { bytesRead } = await file.read(buffer, 0, probeBytes, 0)
+        head = buffer.subarray(0, bytesRead)
+      } finally {
+        await file.close()
+      }
+    }
+    const kind = songSourceKind(extension, head)
+    if (kind === 'unsupported') throw new Error('Formato no compatible. Elige un audio (MP3, WAV, OGG, FLAC o M4A) o una grabación MP4, MKV, MOV o WEBM.')
+    if (kind === 'audio') return { kind, asset: await store.importSong(id, path) }
+    if ((await stat(path)).size > maxSongVideoBytes) throw new Error('La grabación es demasiado grande (más de 1 GiB). Exporta solo el audio y elige ese archivo.')
+    songSource = { token: randomUUID(), path }
+    return { kind, source: songSource.token, name: wavName(basename(path)) }
   })
+  handle('episodes:save-song-wav', (id: string, name: string, bytes: ArrayBuffer) => store.saveSongWav(id, name, bytes))
   handle('episodes:save-song-peaks', (id: string, song: AudioAsset, bytes: ArrayBuffer) => store.saveSongPeaks(id, song, bytes))
   handle('episodes:save-song-clip', (id: string, range: SongRange, gain: number, bytes: ArrayBuffer) => store.saveSongClip(id, range, gain, bytes))
   handle('episodes:copy-song', (from: string, to: string, song: EpisodeSong) => store.copySong(from, to, song))

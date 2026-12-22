@@ -245,7 +245,7 @@ test('the song volume scales the range samples, clips at ±1 and goes together w
   assert.deepEqual(samples(encodeClip(quarter, 2, 7)), samples(encodeClip(quarter, 2, 7, false, 0)))
 })
 
-test('Level proposes a rounded gain that leaves the peak near −1 dB, within ±12', () => {
+test('Level proposes a rounded gain that leaves the peak near −1 dB, within −12 to +24', () => {
   const peaks = new Uint8Array(3000).fill(20)
   peaks[1234] = 128
   const peak = peakLevel(peaks)
@@ -254,17 +254,18 @@ test('Level proposes a rounded gain that leaves the peak near −1 dB, within ±
   assert.equal(gain, 5)
   assert.ok(Math.abs(20 * Math.log10(peak * Math.pow(10, gain / 20)) + 1) <= 0.5)
   assert.equal(levelGain(1), -1)
-  assert.equal(levelGain(0.01), 12)
+  // Encargo 9: el máximo es +24 (era +12).
+  assert.equal(levelGain(0.01), 24)
   assert.equal(levelGain(0), 0)
   assert.equal(saturates(peak, 5), false)
   assert.equal(saturates(peak, 7), true)
   assert.equal(saturates(1, 0), false)
 })
 
-test('validation accepts whole decibels from −12 to +12 and an episode without a volume', () => {
+test('validation accepts whole decibels from −12 to +24 and an episode without a volume', () => {
   const withGain = (gain) => () => { const episode = songEpisode(); episode.song.gain = gain; validate(episode) }
-  for (const gain of [13, -13, 2.5, '3', Number.NaN]) assert.throws(withGain(gain), /canción/)
-  for (const gain of [12, -12, 0, 4]) assert.doesNotThrow(withGain(gain))
+  for (const gain of [25, -13, 2.5, '3', Number.NaN]) assert.throws(withGain(gain), /canción/)
+  for (const gain of [24, 13, 12, -12, 0, 4]) assert.doesNotThrow(withGain(gain))
   const old = songEpisode()
   delete old.song.gain
   assert.doesNotThrow(() => validate(old))

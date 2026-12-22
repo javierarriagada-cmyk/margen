@@ -240,12 +240,29 @@
       <span class="song-group"><button id="song-nudge-back" class="button small" type="button">− 0,1 s</button><button id="song-nudge-forward" class="button small" type="button">+ 0,1 s</button></span>
       <button id="song-listen" class="button" type="button">Escuchar tramo</button>
       <button id="song-listen-all" class="button" type="button">Escuchar todos seguidos</button>
+      <button id="song-paste" class="button" type="button" title="Pega una lista con el inicio y el final de cada tarjeta">Pegar tiempos</button>
       <button id="song-remove" class="button small danger" type="button">Quitar tramo</button>
     </div>
     <p id="song-now" class="song-now" hidden></p>
     <p class="song-help">M marca el inicio y luego el final · Espacio reproduce o pausa · ← → mueven 0,1 s el borde elegido · + − o la rueda cambian el zoom</p>
     <ol id="song-list" class="song-list" aria-label="Tramos de la portada y de las citas"></ol>
     <p id="song-status" class="song-status" role="status" aria-live="polite"></p>
+  </dialog>
+  <!-- Encargo 9: fuera del panel para que Esc y Cancelar cierren solo este cuadro. -->
+  <dialog id="song-times" aria-labelledby="song-times-heading">
+    <div class="song-times">
+      <h2 id="song-times-heading">Pegar tiempos</h2>
+      <p class="song-times-help">Una línea por tarjeta: P para la portada o el número de la cita (el de la lista), el inicio y el final. Los tiempos van en segundos, m:ss o h:mm:ss, con una décima si hace falta.</p>
+      <pre class="song-times-example">P  0:12,3 - 0:19,0
+1  1:05,2 - 1:12
+2  72,5 - 78,1</pre>
+      <textarea id="song-times-text" rows="10" spellcheck="false" autocomplete="off" aria-label="Tiempos de las tarjetas, una línea por tarjeta"></textarea>
+      <div id="song-times-result" class="song-times-result" role="status" aria-live="polite"></div>
+      <div class="action-row song-times-actions">
+        <button id="song-times-cancel" class="button" type="button">Cancelar</button>
+        <button id="song-times-apply" class="button primary" type="button">Aplicar</button>
+      </div>
+    </div>
   </dialog>
   <footer id="notice" class="notice" role="status" aria-live="polite"></footer>
   <script type="module" src="../editor.js"></script>
