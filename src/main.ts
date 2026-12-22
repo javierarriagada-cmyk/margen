@@ -15,7 +15,7 @@ import { localAddresses, RemoteControl } from './remote.js'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
 const editorUrl = 'margen://editor/ui/editor.html'
-const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model|script-html|script-import|script-episode|variants|song|song-panel|song-times)\.js)$/
+const editorAssets = /^\/(?:ui\/(?:editor\.html|(?:editor|card)\.css|fonts\/[a-z0-9-]+\.woff2)|(?:editor|audio-editor|preview-layout|wav|card|model|script-html|script-import|script-episode|variants|song|song-panel|song-times|end-screen-guides)\.js)$/
 const shortcuts: [string, string, Action][] = [
   ['Left', '←', 'previous'],
   ['Right', '→', 'next'],

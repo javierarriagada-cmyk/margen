@@ -186,6 +186,8 @@ input[type=range] { width: 100%; accent-color: var(--ochre); margin: 4px 0; }
 .endscreen-guides { position: absolute; inset: 0; pointer-events: none; }
 .endscreen-slot { position: absolute; display: flex; align-items: center; justify-content: center; border: max(1px, .14cqw) dashed rgb(197 166 121 / .9); border-radius: .3cqw; }
 .endscreen-slot--subscribe { border-radius: 50%; }
+/* «Suscribirse» no cabe en el circulo con la letra del otro espacio. */
+.endscreen-slot--subscribe .endscreen-label { padding: 0; font-size: 1.05cqw; letter-spacing: 0; }
 .endscreen-label { padding: 0 .4em; color: #e3c99e; font: 600 max(9px, .95cqw) / 1.2 Inter, sans-serif; letter-spacing: .08em; text-align: center; text-transform: uppercase; text-shadow: 0 1px 2px rgb(0 0 0 / .7); }
 .farewell-layout-help { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 /* Encargo 9: cuadro «Pegar tiempos», encima del panel de la canción. */
