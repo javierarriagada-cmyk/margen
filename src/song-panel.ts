@@ -3,7 +3,7 @@
 // Dibuja desde la forma de onda guardada; la canción se decodifica una sola vez por sesión para sonar y para
 // generar los WAV de los tramos.
 import { parseSeconds } from './audio-editor.js'
-import { clampGain, clampView as clampSongView, computePeaks, decodePeaks, encodePeaks, gainFactor, gainLabel, gainMax, gainMin, isDrag, levelGain, limitRange, markAtLimit, maxRangeSeconds, nextUnmarked, panView, peakLevel, peaksPerSecond, pressMark, roundTenth, saturates, songEnd, songTargets } from './song.js'
+import { clampGain, clampView as clampSongView, computePeaks, decodePeaks, encodePeaks, gainFactor, gainLabel, gainMax, gainMin, isDrag, levelGain, limitRange, markAtLimit, maxRangeSeconds, nextUnmarked, panView, peakLevel, peaksPerSecond, placeEdge, pressMark, roundTenth, saturates, songEnd, songTargets } from './song.js'
 import type { MarkState, SongView } from './song.js'
 import { encodeClip, encodeSong } from './wav.js'
 import { applyPastedTimes, parsePastedTimes, pastedSummary } from './song-times.js'
@@ -137,7 +137,10 @@ export function setupSongPanel(host: SongPanelHost) {
   let edge: Edge = 'start'
   const mark: MarkState = {}
   const drafts = new Map<string, Partial<SongRange>>()
-  let drag: { id: string; edge: Edge; moved: boolean } | null = null
+  let drag: { id: string; edge: Edge; moved: boolean; x: number } | null = null
+  // Cuadro Inicio o Final elegido con un clic: mientras lo haya, un clic en la onda grande escribe ahí ese segundo.
+  // Sigue elegido aunque el foco pase a la onda, para poder escuchar y mover la vista antes de marcar.
+  let aim: { id: string; edge: Edge } | null = null
   let listen: { audio: HTMLAudioElement; url: string; id: string; start: number; all: boolean; timer?: number } | null = null
   let frame = 0
   let open = false
@@ -251,7 +254,8 @@ export function setupSongPanel(host: SongPanelHost) {
     if (!target) heading.textContent = 'Todas las tarjetas tienen tramo. Elige una en la lista para rehacerla.'
     else {
       const name = target.kind === 'cover' ? 'Portada' : `cita ${number(target)}`
-      heading.textContent = `Marcando: ${name}${mark.pending === undefined ? '' : ` · inicio en ${clock(mark.pending)}, M otra vez para el final`}`
+      heading.textContent = `Marcando: ${name}${aim ? ` · haz clic en el sonido para poner el ${edgeName(aim.edge)}`
+        : mark.pending === undefined ? '' : ` · inicio en ${clock(mark.pending)}, M otra vez para el final`}`
       text.textContent = fullText(target)
       text.title = fullText(target)
     }
@@ -262,7 +266,60 @@ export function setupSongPanel(host: SongPanelHost) {
     return card.kind === 'cover' ? card.title.trim() || 'Sin título' : card.text.trim() || 'Cita sin texto'
   }
 
+  const edgeName = (which: Edge) => which === 'start' ? 'inicio' : 'final'
+
+  // Elige (o suelta) el cuadro donde escribirá el próximo clic. No vuelve a crear la lista: perdería el foco del cuadro.
+  function setAim(next: typeof aim) {
+    aim = next
+    if (next) {
+      selected = next.id
+      mark.target = next.id
+      mark.pending = undefined
+      edge = next.edge
+    }
+    zoom.classList.toggle('aiming', !!next)
+    zoom.style.cursor = ''
+    for (const row of list.querySelectorAll<HTMLElement>('.song-row')) {
+      row.classList.toggle('selected', row.dataset.card === selected)
+      row.classList.toggle('target', row.dataset.card === mark.target)
+      for (const input of row.querySelectorAll('input')) {
+        input.classList.toggle('aimed', !!next && row.dataset.card === next.id && input.dataset.edge === next.edge)
+      }
+    }
+    updateMarking()
+    updateTransport()
+    redraw()
+  }
+
+  // Clic en la onda grande con un cuadro elegido: ese segundo queda en el cuadro y se pasa al que falta.
+  function placeAt(seconds: number) {
+    const card = cardById(aim?.id)
+    if (!aim || !card || adjusting) return
+    stopListening(false)
+    const complete = !!card.songRange
+    const placed = placeEdge({ ...drafts.get(card.id), ...card.songRange }, aim.edge, seconds, duration())
+    if (!placed) { say('El final tiene que quedar después del inicio.', true); return }
+    const { start, end } = placed.range
+    if (start !== undefined && end !== undefined) {
+      setRange(card, { start, end })
+      say(placed.shortened ? shortenedNotice(card) : `Tramo de ${label(card)}: ${clock(start)} a ${clock(end)}.`)
+    } else {
+      drafts.set(card.id, placed.range)
+      renderList()
+      say(`Falta ${start === undefined ? 'el inicio' : 'el final'} del tramo.`)
+    }
+    // Parado, Espacio suena desde el inicio recién puesto.
+    if (aim.edge === 'start' && !source && start !== undefined) offset = start
+    // Tramo terminado: suena una vez, tal como va a sonar en la grabación, para saber al tiro si quedó bien. Mover solo
+    // el inicio de un tramo ya completo no lo hace sonar: todavía viene el clic del final. Con M tampoco, porque ahí la
+    // canción sigue sonando para marcar la tarjeta siguiente.
+    const finished = !!card.songRange && (aim.edge === 'end' || !complete)
+    setAim(placed.next ? { id: card.id, edge: placed.next } : null)
+    if (finished) playRange(card, false)
+  }
+
   function choose(id: string, jump = true) {
+    if (aim) setAim(null)
     follow = true
     selected = id
     mark.target = id
@@ -331,6 +388,7 @@ export function setupSongPanel(host: SongPanelHost) {
 
   function pressM() {
     if (adjusting) return
+    if (aim) setAim(null)
     follow = true
     const result = pressMark(mark, episode.cards, position(), duration())
     if (result === 'ignored') { say('El final tiene que quedar después del inicio.', true); return }
@@ -402,9 +460,13 @@ export function setupSongPanel(host: SongPanelHost) {
 
   function renderList() {
     const quotes = targets()
+    // La lista se crea de nuevo: si el foco estaba en un cuadro, vuelve al mismo cuadro.
+    const active = document.activeElement instanceof HTMLInputElement && list.contains(document.activeElement) ? document.activeElement : undefined
+    const focused = active && { id: active.closest<HTMLElement>('.song-row')?.dataset.card, edge: active.dataset.edge }
     list.replaceChildren(...quotes.map((card) => {
       const row = document.createElement('li')
       row.className = 'song-row'
+      row.dataset.card = card.id
       row.classList.toggle('selected', card.id === selected)
       row.classList.toggle('target', card.id === mark.target)
       const pick = document.createElement('button')
@@ -427,33 +489,38 @@ export function setupSongPanel(host: SongPanelHost) {
       for (const which of ['start', 'end'] as const) {
         const field = document.createElement('label')
         field.className = 'song-second'
-        const caption = document.createElement('span')
-        caption.textContent = which === 'start' ? 'Inicio (s)' : 'Final (s)'
         const input = document.createElement('input')
         input.type = 'text'
         input.inputMode = 'decimal'
         input.autocomplete = 'off'
         input.dataset.edge = which
+        input.setAttribute('aria-label', `${which === 'start' ? 'Inicio' : 'Final'} en segundos de ${shortName(card)}`)
+        input.classList.toggle('aimed', aim?.id === card.id && aim.edge === which)
         const value = card.songRange?.[which] ?? drafts.get(card.id)?.[which]
         input.value = value === undefined ? '' : decimal.format(value)
         input.disabled = adjusting
-        input.addEventListener('focus', () => { if (selected !== card.id) { selected = card.id; mark.target = card.id; mark.pending = undefined; edge = which; updateMarking(); updateTransport(); redraw() } })
-        input.addEventListener('change', () => typed(card, which, input.value))
-        field.append(caption, input)
+        input.addEventListener('focus', () => {
+          if (aim?.id === card.id && aim.edge === which) return
+          if (card.songRange) show(card.songRange)
+          say()
+          setAim({ id: card.id, edge: which })
+        })
+        // El cambio llega justo cuando el foco pasa a otro cuadro; se atiende después para no quitarle ese foco.
+        input.addEventListener('change', () => { const text = input.value; setTimeout(() => { if (open) typed(card, which, text) }) })
+        field.append(input)
         row.append(field)
       }
       // Duración del tramo, junto a Inicio y Final.
       const length = document.createElement('span')
       length.className = 'song-length'
-      const lengthCaption = document.createElement('span')
-      lengthCaption.textContent = 'Duración'
       const lengthValue = document.createElement('span')
       lengthValue.className = 'song-length-value'
       lengthValue.textContent = card.songRange ? `${decimal.format(roundTenth(card.songRange.end - card.songRange.start))} s` : '—'
-      length.append(lengthCaption, lengthValue)
+      length.append(lengthValue)
       row.append(length)
       return row
     }))
+    if (focused) list.querySelector<HTMLInputElement>(`[data-card="${focused.id}"] input[data-edge="${focused.edge}"]`)?.focus({ preventScroll: true })
   }
 
   function typed(card: Card, which: Edge, text: string) {
@@ -465,6 +532,8 @@ export function setupSongPanel(host: SongPanelHost) {
       return
     }
     const draft = { ...drafts.get(card.id), ...card.songRange, [which]: value }
+    // Escrito el inicio, un clic en la onda pone el final; escrito el final, el clic vuelve a mover la reproducción.
+    if (aim?.id === card.id && aim.edge === which) setAim(which === 'start' ? { id: card.id, edge: 'end' } : draft.start === undefined ? { id: card.id, edge: 'start' } : null)
     if (draft.start === undefined || draft.end === undefined) {
       drafts.set(card.id, draft)
       say(`Falta ${which === 'start' ? 'el final' : 'el inicio'} del tramo.`)
@@ -649,13 +718,16 @@ export function setupSongPanel(host: SongPanelHost) {
       draw.fillStyle = '#1d1b16'
       draw.fillText(tag, Math.max(0, x0) + 5 * ratio, ruler + 6.5 * ratio)
     }
-    if (mark.pending !== undefined) {
+    // Un tiempo puesto que todavía espera al otro: línea punteada.
+    const draft = selected === undefined ? undefined : drafts.get(selected)
+    for (const waiting of [mark.pending, draft?.start, draft?.end]) {
+      if (waiting === undefined) continue
       draw.strokeStyle = '#f2ede2'
       draw.setLineDash([5 * ratio, 4 * ratio])
       draw.lineWidth = 1.5 * ratio
       draw.beginPath()
-      draw.moveTo(x(mark.pending), ruler)
-      draw.lineTo(x(mark.pending), height)
+      draw.moveTo(x(waiting), ruler)
+      draw.lineTo(x(waiting), height)
       draw.stroke()
       draw.setLineDash([])
     }
@@ -738,9 +810,11 @@ export function setupSongPanel(host: SongPanelHost) {
 
   zoom.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return
-    const hit = adjusting ? undefined : edgeAt(event)
+    const near = adjusting ? undefined : edgeAt(event)
+    // Con un cuadro elegido solo se arrastran los bordes de su tarjeta: los tramos van pegados y el clic es para marcar.
+    const hit = aim && near?.id !== aim.id ? undefined : near
     if (hit) {
-      drag = { ...hit, moved: false }
+      drag = { ...hit, moved: false, x: event.clientX }
       edge = hit.edge
       if (selected !== hit.id) choose(hit.id, false)
       zoom.setPointerCapture(event.pointerId)
@@ -751,6 +825,7 @@ export function setupSongPanel(host: SongPanelHost) {
     const at = timeAt(event)
     // En la onda grande, arrastrar a la derecha muestra lo anterior: el contenido sigue a la mano.
     startPan(zoom, event, -view.span / zoom.getBoundingClientRect().width, () => {
+      if (aim) { placeAt(at); return }
       const inside = targets().find((card) => card.songRange && at >= card.songRange.start && at <= card.songRange.end && card.id !== selected) ??
         targets().find((card) => card.songRange && at >= card.songRange.start && at <= card.songRange.end)
       if (inside && inside.id !== selected) choose(inside.id, false)
@@ -761,14 +836,20 @@ export function setupSongPanel(host: SongPanelHost) {
   zoom.addEventListener('pointermove', (event) => {
     if (movePan(zoom, event)) return
     const hit = drag ?? (adjusting ? undefined : edgeAt(event))
-    zoom.style.cursor = hit ? 'ew-resize' : 'grab'
+    zoom.style.cursor = hit && (!aim || hit.id === aim.id) ? 'ew-resize' : ''
     if (!drag) return
+    if (aim && !drag.moved && !isDrag(event.clientX - drag.x)) return
     const card = cardById(drag.id)
     if (!card?.songRange) return
     drag.moved = true
     moveEdge(card, drag.edge, timeAt(event))
   })
-  zoom.addEventListener('pointerup', () => { drag = null; endPan(zoom, true) })
+  zoom.addEventListener('pointerup', (event) => {
+    const still = aim && drag && !drag.moved
+    drag = null
+    if (still) placeAt(timeAt(event))
+    endPan(zoom, true)
+  })
   zoom.addEventListener('pointercancel', () => { drag = null; endPan(zoom, false) })
   zoom.addEventListener('wheel', (event) => {
     event.preventDefault()
@@ -785,6 +866,8 @@ export function setupSongPanel(host: SongPanelHost) {
   }
 
   function overviewClick(at: number, box: DOMRect) {
+    // Con un cuadro elegido, la onda chica solo lleva la vista: es muy gruesa para marcar una décima.
+    if (aim) { view.start = at - view.span / 2; clampView(); redraw(); return }
     const tolerance = (3 / box.width) * duration()
     const hit = targets().find((card) => card.songRange && at >= card.songRange.start - tolerance && at <= card.songRange.end + tolerance)
     if (hit) choose(hit.id)
@@ -894,7 +977,7 @@ export function setupSongPanel(host: SongPanelHost) {
     stopListening(false)
     stopSong()
     mark.pending = undefined
-    updateMarking()
+    setAim(null)
     timesDialog.showModal()
     showTimes()
     timesText.focus()
@@ -933,6 +1016,15 @@ export function setupSongPanel(host: SongPanelHost) {
   // El panel es modal: mientras está abierto, todo el teclado es suyo aunque el foco quede en el fondo del diálogo.
   // Con el cuadro «Pegar tiempos» abierto, M, Espacio y las flechas escriben en el texto y no tocan la canción.
   document.addEventListener('keydown', (event) => {
+    // Esc suelta el cuadro elegido; otro Esc cierra el panel. Va aquí y no en «cancel» porque Chromium no siempre deja
+    // detener ese evento: en la prueba, el segundo Esc cerraba el panel con un cuadro elegido.
+    if (open && aim && event.key === 'Escape' && !timesDialog.open && !listen?.all) {
+      event.preventDefault()
+      say()
+      zoom.focus()
+      setAim(null)
+      return
+    }
     const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || timesDialog.open
     if (!open || typing || event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key === 'm' || event.key === 'M') { event.preventDefault(); if (!event.repeat) pressM() }
@@ -953,6 +1045,8 @@ export function setupSongPanel(host: SongPanelHost) {
   })
   dialog.addEventListener('close', () => {
     open = false
+    aim = null
+    zoom.classList.remove('aiming')
     // Si quedaba un cambio de volumen por aplicar, los WAV se generan al cerrar, como cualquier otro cambio.
     window.clearTimeout(adjustTimer)
     adjustTimer = 0

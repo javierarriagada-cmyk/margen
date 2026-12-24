@@ -121,6 +121,32 @@ export function markAtLimit(state: MarkState, cards: Card[], position: number, d
   return true
 }
 
+// ——— Clic en el sonido con el cuadro Inicio o Final elegido ———
+
+// Lo que lleva la tarjeta: un tramo completo, o solo uno de sus dos tiempos mientras falta el otro.
+export type PartialRange = { start?: number; end?: number }
+export type Placed = { range: PartialRange; next?: 'start' | 'end'; shortened: boolean }
+
+// Pone en which el segundo donde se hizo clic. El clic es exacto: no lleva la compensación de la mano de la tecla M.
+// next dice qué cuadro sigue: después del inicio, el final; después del final, ninguno (o el inicio, si faltaba).
+// Un inicio puesto más allá del final se lleva el tramo entero, con su mismo largo, para no dejarlo al revés.
+// Devuelve undefined si el final no queda después del inicio: ahí no cambia nada.
+export function placeEdge(current: PartialRange, which: 'start' | 'end', seconds: number, duration: number): Placed | undefined {
+  const last = songEnd(duration)
+  const { start, end } = current
+  if (which === 'end') {
+    const at = Math.max(0.1, Math.min(last, roundTenth(seconds)))
+    if (start === undefined) return { range: { end: at }, next: 'start', shortened: false }
+    if (at <= start) return undefined
+    return limitRange({ start, end: at })
+  }
+  const at = Math.max(0, Math.min(roundTenth(last - 0.1), roundTenth(seconds)))
+  if (end === undefined) return { range: { start: at }, next: 'end', shortened: false }
+  if (at < end) return { ...limitRange({ start: at, end }), next: 'end' }
+  if (start === undefined) return { range: { start: at }, next: 'end', shortened: false }
+  return { range: { start: at, end: Math.min(last, roundTenth(at + end - start)) }, next: 'end', shortened: false }
+}
+
 export function rangeKey(range: SongRange) {
   return `${range.start.toFixed(1)}-${range.end.toFixed(1)}`
 }
