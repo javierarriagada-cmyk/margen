@@ -139,25 +139,27 @@ input[type=range] { width: 100%; accent-color: var(--ochre); margin: 4px 0; }
 .song-field { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .song-field h3 { margin: 0; }
 #song-panel { width: calc(100vw - 48px); max-width: 1760px; height: calc(100vh - 48px); max-height: 1040px; padding: 0; border: 1px solid #49483f; border-radius: 6px; background: var(--surface); color: var(--ivory); }
-#song-panel[open] { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px 14px; }
+#song-panel[open] { display: flex; flex-direction: column; gap: 7px; padding: 12px 20px 8px; }
 #song-panel::backdrop { background: rgb(12 12 11 / .72); }
 .song-head { display: flex; align-items: center; gap: 18px; }
 .song-title { min-width: 0; flex: 0 1 auto; }
-.song-volume { display: flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.song-volume { display: flex; align-items: center; gap: 4px; margin-top: 3px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .song-volume > span { margin-right: 4px; }
 .song-volume #song-level { margin-left: 6px; }
 .song-gain { min-width: 46px; color: var(--ivory); text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
 /* El aviso ocupa su lugar aunque no se vea, para que la cabecera no cambie de alto. */
-.song-warning { margin: 4px 0 0; color: #edb6a6; font-size: 11.5px; visibility: hidden; }
+.song-warning { margin: 2px 0 0; color: #edb6a6; font-size: 11.5px; visibility: hidden; }
 .song-warning.shown { visibility: visible; }
 .song-title h2 { margin: 0; }
 #song-panel-name { margin: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; }
 .song-marking { flex: 1; min-width: 0; margin: 0; padding: 8px 12px; border-left: 3px solid var(--ochre); background: #2a2820; color: var(--ivory); }
 .song-marking-label { display: block; overflow: hidden; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-/* El párrafo entero de la cita, en hasta 3 líneas; el alto de las 3 líneas queda reservado. */
-.song-marking-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; min-height: calc(3 * 1.45em); margin-top: 2px; font: italic 400 14px/1.45 Lora, Georgia, serif; }
-.song-overview { width: 100%; height: 46px; border-radius: 4px; cursor: pointer; flex: none; touch-action: none; }
-.song-zoom { width: 100%; height: 34vh; min-height: 150px; max-height: 300px; border-radius: 4px; cursor: grab; flex: none; touch-action: none; }
+/* El párrafo de la cita, en hasta 2 líneas (entero al pasar el mouse); el alto de las 2 líneas queda reservado. */
+.song-marking-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: calc(2 * 1.45em); margin-top: 2px; font: italic 400 14px/1.45 Lora, Georgia, serif; }
+.song-overview { width: 100%; height: 34px; border-radius: 4px; cursor: pointer; flex: none; touch-action: none; }
+/* Baja a propósito: Javier pidió ver varias tarjetas a la vez debajo del sonido (24-12-2026). */
+.song-zoom { width: 100%; height: 17vh; min-height: 104px; max-height: 170px; border-radius: 4px; cursor: grab; flex: none; touch-action: none; }
+.song-zoom.aiming { cursor: crosshair; }
 .song-zoom:focus-visible { outline: 2px solid var(--ochre); outline-offset: 2px; }
 .song-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .song-time { min-width: 150px; color: var(--ivory); font-variant-numeric: tabular-nums; font-size: 13px; }
@@ -166,7 +168,9 @@ input[type=range] { width: 100%; accent-color: var(--ochre); margin: 4px 0; }
 .song-now { margin: 0; padding: 6px 10px; background: #2a2820; color: var(--ivory); font: italic 400 15px/1.4 Lora, Georgia, serif; }
 .song-help { margin: 0; color: var(--muted); font-size: 12px; }
 .song-list { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; overflow: auto; border-top: 1px solid var(--line); }
-.song-row { display: grid; grid-template-columns: 1fr 110px 110px 56px; gap: 10px; align-items: center; padding: 5px 4px; border-bottom: 1px solid #2c2d29; }
+.song-columns, .song-row { display: grid; grid-template-columns: 1fr 110px 110px 56px; gap: 10px; align-items: center; }
+.song-columns { padding: 0 14px 0 4px; margin-bottom: -5px; color: var(--muted); font-size: 10.5px; }
+.song-row { padding: 2px 4px; border-bottom: 1px solid #2c2d29; }
 .song-row.target { background: #2a2820; }
 .song-row.selected .song-badge { background: var(--ochre); color: #1d1b16; }
 .song-pick { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 6px; border: 0; border-radius: 4px; background: none; color: var(--ivory); text-align: left; font: inherit; cursor: pointer; }
@@ -176,6 +180,8 @@ input[type=range] { width: 100%; accent-color: var(--ochre); margin: 4px 0; }
 .song-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; min-width: 0; overflow: hidden; font-size: 12.5px; line-height: 1.4; }
 .song-empty { flex: none; color: var(--muted); font-size: 12px; font-style: italic; }
 .song-second { display: flex; flex-direction: column; gap: 1px; font-size: 10px; color: var(--muted); }
+/* El cuadro donde va a quedar el próximo clic en el sonido. */
+.song-second input.aimed { border-color: var(--ochre); background: #3a3426; box-shadow: 0 0 0 1px var(--ochre); }
 .song-second input { width: 100%; padding: 4px 7px; font-variant-numeric: tabular-nums; }
 .song-length { display: flex; flex-direction: column; gap: 1px; font-size: 10px; color: var(--muted); }
 .song-length-value { padding: 4px 0; color: var(--ivory); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }

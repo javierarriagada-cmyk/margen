@@ -405,3 +405,29 @@ test('an episode saved with the old 9 s or 11 s cap opens with those ranges shor
   assert.deepEqual((await store.load(episode.id)).cards[1].songRange, { start: 12.3, end: 19.3 })
   assert.equal((await store.list()).find((item) => item.id === episode.id).title, 'Episodio sin título')
 })
+
+test('a click fills the chosen edge with the exact tenth and asks for the missing one', async () => {
+  const { placeEdge } = await import('../dist/song.js')
+  assert.deepEqual(placeEdge({}, 'start', 12.34, 60), { range: { start: 12.3 }, next: 'end', shortened: false })
+  assert.deepEqual(placeEdge({ start: 12.3 }, 'end', 16.18, 60), { range: { start: 12.3, end: 16.2 }, shortened: false })
+  assert.deepEqual(placeEdge({}, 'end', 16.2, 60), { range: { end: 16.2 }, next: 'start', shortened: false })
+  assert.deepEqual(placeEdge({ end: 16.2 }, 'start', 12, 60), { range: { start: 12, end: 16.2 }, next: 'end', shortened: false })
+})
+
+test('a clicked range never passes 7 s nor the song, and the end never lands before the start', async () => {
+  const { placeEdge, validSongRange } = await import('../dist/song.js')
+  assert.deepEqual(placeEdge({ start: 10 }, 'end', 25, 60), { range: { start: 10, end: 17 }, shortened: true })
+  assert.deepEqual(placeEdge({ start: 20, end: 24 }, 'start', 3, 60), { range: { start: 3, end: 10 }, next: 'end', shortened: true })
+  assert.equal(placeEdge({ start: 10, end: 14 }, 'end', 9, 60), undefined)
+  assert.equal(placeEdge({ start: 10, end: 14 }, 'end', 10.04, 60), undefined)
+  for (let at = 0; at <= 31; at += 0.37) for (const which of ['start', 'end']) {
+    const placed = placeEdge({ start: 10, end: 14 }, which, at, 30.02)
+    if (placed) assert.ok(validSongRange(placed.range, 30.02), `${which} ${at}`)
+  }
+})
+
+test('clicking a start past the end moves the whole range keeping its length', async () => {
+  const { placeEdge } = await import('../dist/song.js')
+  assert.deepEqual(placeEdge({ start: 10, end: 14.5 }, 'start', 30, 60).range, { start: 30, end: 34.5 })
+  assert.deepEqual(placeEdge({ start: 10, end: 14.5 }, 'start', 58, 60).range, { start: 58, end: 60 })
+})
